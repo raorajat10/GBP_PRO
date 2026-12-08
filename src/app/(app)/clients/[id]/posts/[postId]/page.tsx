@@ -80,26 +80,31 @@ async function Post({ clientId, postId }: { clientId: string; postId: string }) 
       {editable && (
         <section className="border-line bg-surface flex flex-col gap-4 rounded-2xl border p-5">
           <h2 className="text-lg font-semibold">More</h2>
-          <ActionForm
-            action={regenerateDraftsAction.bind(null, clientId, postId)}
-            label="Write new drafts"
-            pendingLabel="Writing… (up to a minute)"
-          >
-            <label className="flex flex-col gap-1">
-              <span className="text-sm font-medium">Language</span>
-              <select name="language" defaultValue={post.language} className={inputClass}>
-                {LANGUAGES.map((l) => (
-                  <option key={l.value} value={l.value}>
-                    {l.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </ActionForm>
-          <p className="text-ink-muted text-xs">
-            New drafts replace the three above and your current text. Save first if you want to keep
-            an edit.
-          </p>
+          {/* A template post has no note to rewrite from; make a new one from the template. */}
+          {!post.aiModel?.startsWith("template:") && (
+            <>
+              <ActionForm
+                action={regenerateDraftsAction.bind(null, clientId, postId)}
+                label="Write new drafts"
+                pendingLabel="Writing… (up to a minute)"
+              >
+                <label className="flex flex-col gap-1">
+                  <span className="text-sm font-medium">Language</span>
+                  <select name="language" defaultValue={post.language} className={inputClass}>
+                    {LANGUAGES.map((l) => (
+                      <option key={l.value} value={l.value}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </ActionForm>
+              <p className="text-ink-muted text-xs">
+                New drafts replace the three above and your current text. Save first if you want to
+                keep an edit.
+              </p>
+            </>
+          )}
           <div className="border-line border-t pt-4">
             <ActionForm
               action={deletePostAction.bind(null, clientId, postId)}

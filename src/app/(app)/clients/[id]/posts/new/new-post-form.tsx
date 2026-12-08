@@ -12,7 +12,7 @@ const MAX_SIDE = 1600;
  * Shrink the photo in the browser before upload, so phone photos (often 5–10 MB) upload
  * fast on mobile data. The server checks and re-encodes it again either way.
  */
-async function shrink(file: File): Promise<Blob | null> {
+export async function shrink(file: File): Promise<Blob | null> {
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));

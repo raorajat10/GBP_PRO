@@ -178,6 +178,73 @@ export async function createPostWithDrafts(input: {
   return { postId: post.id };
 }
 
+/** What a template's business blanks start with: the profile's name and area. */
+export async function templateDefaults(
+  clientId: string,
+): Promise<{ business: string; area: string }> {
+  const { business } = await businessFor(clientId);
+  return {
+    business: business.title,
+    area: [business.area, business.city].filter(Boolean).join(", "),
+  };
+}
+
+/** Create a draft post from a filled template (no AI). Caller checks access and the text. */
+export async function createPostFromTemplate(input: {
+  clientId: string;
+  userId: string;
+  photo: Buffer | null;
+  language: Language;
+  template: { key: string; title: string; topicType: TopicType };
+  body: string;
+}): Promise<{ postId: string }> {
+  const admin = createSupabaseAdminClient();
+  const { locationId } = await businessFor(input.clientId);
+  const mediaId = input.photo
+    ? (
+        await storeClientPhoto({
+          clientId: input.clientId,
+          userId: input.userId,
+          photo: input.photo,
+        })
+      ).mediaId
+    : null;
+
+  const { data: post, error } = await admin
+    .from("posts")
+    .insert({
+      client_id: input.clientId,
+      location_id: locationId,
+      status: "draft",
+      language: input.language,
+      topic_type: input.template.topicType,
+      body: input.body,
+      // Template text says "tap Call", so the button must be Call.
+      cta_type: "CALL",
+      cta_url: null,
+      media_asset_id: mediaId,
+      source_note: `Template: ${input.template.title}`,
+      ai_drafts: [{ angle: input.template.title, body: input.body }] as unknown as Json,
+      ai_model: `template:${input.template.key}`,
+      created_by: input.userId,
+    })
+    .select("id")
+    .single();
+  if (error || !post) {
+    if (mediaId) {
+      const { data: m } = await admin
+        .from("media_assets")
+        .delete()
+        .eq("id", mediaId)
+        .select("storage_path")
+        .single();
+      if (m) await admin.storage.from(BUCKET).remove([m.storage_path]);
+    }
+    throw new PostError("Couldn't save the draft. Try again.");
+  }
+  return { postId: post.id };
+}
+
 /** Write a fresh set of drafts for an existing draft post (e.g. in another language). */
 export async function regenerateDrafts(input: {
   postId: string;

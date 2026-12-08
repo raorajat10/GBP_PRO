@@ -83,6 +83,12 @@ export default function Home() {
             </Link>
             .
           </p>
+          <p className="text-sm leading-relaxed">
+            {brand.name} works only with business information: profile details, reviews, posts and
+            business photos that the owner provides. It does not create or edit images of people,
+            does not generate intimate or sexual imagery of any kind, and does not use Google user
+            data to train AI models.
+          </p>
         </section>
       </main>
       <SiteFooter />

@@ -16,6 +16,7 @@ import { GoogleProfileSection } from "./google-profile";
 import { OwnerRequests } from "./owner-requests";
 import { EditListingSection } from "./edit-listing-section";
 import { AutoReplySection } from "./auto-reply-section";
+import { StandingApprovalSection } from "./standing-approval-section";
 
 export const metadata: Metadata = { title: "Client" };
 
@@ -92,6 +93,7 @@ async function ClientDetail({
       <EditListingSection clientId={client.id} />
       <OwnerRequests clientId={client.id} />
       <AutoReplySection clientId={client.id} />
+      <StandingApprovalSection clientId={client.id} isAdmin={isAdmin} />
 
       <ClientForm
         action={updateClientAction.bind(null, client.id)}

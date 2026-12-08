@@ -245,6 +245,8 @@ export type Database = {
           industry: string | null;
           owner_name: string | null;
           owner_whatsapp: string | null;
+          posts_preapproved_at: string | null;
+          posts_preapproved_by: string | null;
           preferred_language: string;
           slug: string;
           status: string;
@@ -266,6 +268,8 @@ export type Database = {
           industry?: string | null;
           owner_name?: string | null;
           owner_whatsapp?: string | null;
+          posts_preapproved_at?: string | null;
+          posts_preapproved_by?: string | null;
           preferred_language?: string;
           slug?: string;
           status?: string;
@@ -286,6 +290,8 @@ export type Database = {
           industry?: string | null;
           owner_name?: string | null;
           owner_whatsapp?: string | null;
+          posts_preapproved_at?: string | null;
+          posts_preapproved_by?: string | null;
           preferred_language?: string;
           slug?: string;
           status?: string;
@@ -1374,6 +1380,10 @@ export type Database = {
       };
       respond_to_post_approval: {
         Args: { p_approval_id: string; p_decision: string; p_note: string; p_via: string };
+        Returns: string;
+      };
+      self_approve_post: {
+        Args: { p_by: string; p_post_id: string };
         Returns: string;
       };
     };

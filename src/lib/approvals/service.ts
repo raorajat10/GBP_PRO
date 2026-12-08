@@ -488,6 +488,61 @@ export interface ApprovalSummary {
 }
 
 /** Latest approval for a post. Caller must have checked access to the post's client. */
+// ───────────── team: standing approval ─────────────
+
+/**
+ * Admin only (caller checks): record that the owner lets the team post without asking each
+ * time, or take that back. `userId` is stored as who switched it on.
+ */
+export async function setStandingApproval(clientId: string, on: boolean, userId: string) {
+  const { error } = await createSupabaseAdminClient()
+    .from("clients")
+    .update(
+      on
+        ? { posts_preapproved_at: new Date().toISOString(), posts_preapproved_by: userId }
+        : { posts_preapproved_at: null, posts_preapproved_by: null },
+    )
+    .eq("id", clientId);
+  if (error) throw new ApprovalError("Couldn't save. Try again.");
+}
+
+/**
+ * Team: approve and schedule a post under the client's standing approval. Caller has
+ * checked the user manages the client. Returns whether the post is due now.
+ */
+export async function approveUnderStandingPermission(input: {
+  postId: string;
+  userId: string;
+  now?: Date;
+}): Promise<{ dueNow: boolean }> {
+  const admin = createSupabaseAdminClient();
+  const now = input.now ?? new Date();
+  const { data: post } = await admin
+    .from("posts")
+    .select("status, body, scheduled_for, client:clients(posts_preapproved_at)")
+    .eq("id", input.postId)
+    .maybeSingle();
+  if (!post?.client) throw new ApprovalError("Post not found.");
+  if (!post.client.posts_preapproved_at) {
+    throw new ApprovalError("This client's posts need the owner's approval.");
+  }
+  if (!["draft", "changes_requested", "expired"].includes(post.status)) {
+    throw new ApprovalError("This post has already been sent.");
+  }
+  if (postIssues(post.body).length) {
+    throw new ApprovalError("Fix the post text first (see the warnings above).");
+  }
+  if (post.scheduled_for && Date.parse(post.scheduled_for) < now.getTime()) {
+    throw new ApprovalError("The publish time has passed. Pick a new time and save first.");
+  }
+  const { error } = await admin.rpc("self_approve_post", {
+    p_post_id: input.postId,
+    p_by: input.userId,
+  });
+  if (error) throw new ApprovalError("Couldn't schedule the post. Try again.");
+  return { dueNow: !post.scheduled_for || Date.parse(post.scheduled_for) <= now.getTime() };
+}
+
 export async function latestApproval(postId: string): Promise<ApprovalSummary | null> {
   const admin = createSupabaseAdminClient();
   const { data: a } = await admin

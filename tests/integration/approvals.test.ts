@@ -6,11 +6,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
+  approveUnderStandingPermission,
   expireAndRemind,
   getApprovalByToken,
   handleInboundEvents,
   respondByToken,
   sendPostForApproval,
+  setStandingApproval,
 } from "@/lib/approvals/service";
 import type { MessagingProvider } from "@/lib/messaging/types";
 
@@ -334,6 +336,68 @@ describe.skipIf(!configured)("approvals (service, real database)", () => {
     wa = new RecordingWhatsApp();
     await expireAndRemind(wa);
     expect(wa.sent.filter((m) => m.approvalId === quietApproval.id)).toEqual([]); // only once
+  });
+
+  it("standing approval: off by default; when on, the team approves and it is logged", async () => {
+    const postId = await newPost(linkClient);
+    await expect(approveUnderStandingPermission({ postId, userId })).rejects.toThrow(
+      /owner's approval/,
+    );
+    // The database refuses too, even when server code skips the check.
+    const direct = await service.rpc("self_approve_post", { p_post_id: postId, p_by: userId });
+    expect(direct.error).not.toBeNull();
+    expect((await postStatus(postId)).status).toBe("draft");
+
+    await setStandingApproval(linkClient, true, userId);
+    const r = await approveUnderStandingPermission({ postId, userId });
+    expect(r.dueNow).toBe(true);
+    const p = await postStatus(postId);
+    expect(p.status).toBe("scheduled");
+    expect(p.scheduled_for).not.toBeNull();
+    const a = await approvalOf(postId);
+    expect(a).toMatchObject({
+      status: "approved",
+      channel: "standing",
+      responded_via: "standing",
+      sent_by: userId,
+    });
+    await expect(approveUnderStandingPermission({ postId, userId })).rejects.toThrow(
+      /already been sent/,
+    );
+
+    // Switched off again: posts need the owner once more.
+    await setStandingApproval(linkClient, false, userId);
+    const next = await newPost(linkClient);
+    await expect(approveUnderStandingPermission({ postId: next, userId })).rejects.toThrow(
+      /owner's approval/,
+    );
+  });
+
+  it("an assigned manager can't switch standing approval on for themselves", async () => {
+    const password = `Pw-${crypto.randomUUID()}`;
+    await service.auth.admin.updateUserById(userId, { password });
+    const asManager = createClient(url!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+      auth: { persistSession: false },
+    });
+    const { error: sErr } = await asManager.auth.signInWithPassword({
+      email: `${tag}-manager@example.com`,
+      password,
+    });
+    if (sErr) throw sErr;
+    const { error } = await asManager
+      .from("clients")
+      .update({ posts_preapproved_at: new Date().toISOString() })
+      .eq("id", linkClient);
+    expect(error?.code).toBe("42501");
+    const { data } = await service
+      .from("clients")
+      .select("posts_preapproved_at")
+      .eq("id", linkClient)
+      .single();
+    expect(data!.posts_preapproved_at).toBeNull();
+    // Their other edits still work.
+    const ok = await asManager.from("clients").update({ brand_notes: tag }).eq("id", linkClient);
+    expect(ok.error).toBeNull();
   });
 
   it("garbage or unknown links show nothing", async () => {

@@ -85,6 +85,27 @@ function LinkBox({ link }: { link: string }) {
   );
 }
 
+/** Standing approval: the team approves and schedules the post itself. */
+export function ApproveForm({ action }: { action: Action }) {
+  const [state, formAction, pending] = useActionState(action, {});
+  return (
+    <form action={formAction} className="flex flex-wrap items-center gap-3">
+      <button
+        type="submit"
+        disabled={pending}
+        className="bg-primary text-primary-ink rounded-lg px-4 py-2 font-semibold disabled:opacity-60"
+      >
+        {pending ? "Approving…" : "Approve & schedule"}
+      </button>
+      {state.message && (
+        <p role="status" className={state.ok ? "text-success text-sm" : "text-danger text-sm"}>
+          {state.message}
+        </p>
+      )}
+    </form>
+  );
+}
+
 export function CancelForm({ action }: { action: Action }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (

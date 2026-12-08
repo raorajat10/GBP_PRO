@@ -3,24 +3,24 @@
 import { useActionState, useId, useState } from "react";
 import { MAX_REPLY_LENGTH } from "@/lib/reviews/language";
 import type { ThankYouOption } from "@/lib/reviews/thank-you";
-import { postReplyAction, type PostState } from "./actions";
+interface PostState {
+  ok?: boolean;
+  message?: string;
+}
 
-/** Pick a ready-made thank-you (or edit it), then post the reply to Google. */
+/** Pick a ready-made thank-you (or edit it), then post the reply to Google. Team and owners. */
 export function ReplyComposer({
-  reviewId,
+  action,
   existingReply,
   options,
 }: {
-  reviewId: string;
+  action: (prev: PostState, fd: FormData) => Promise<PostState>;
   existingReply: string | null;
   options: ThankYouOption[];
 }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(existingReply ?? options[0]?.text ?? "");
-  const [state, post, posting] = useActionState<PostState, FormData>(
-    postReplyAction.bind(null, reviewId),
-    {},
-  );
+  const [state, post, posting] = useActionState<PostState, FormData>(action, {});
   const id = useId();
   // Close the composer once the reply is on Google.
   const [seen, setSeen] = useState(state);

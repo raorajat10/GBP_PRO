@@ -9,7 +9,12 @@ import {
   summarizeReviews,
   type ReviewFilters,
 } from "@/lib/owner/reviews";
+import type { Language } from "@/lib/clients/schema";
+import { replyLanguage } from "@/lib/reviews/language";
+import { thankYouReplies } from "@/lib/reviews/thank-you";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { ReplyComposer } from "@/components/reply-composer";
+import { ownerReplyAction } from "./actions";
 import { ListSkeleton } from "@/components/skeleton";
 import {
   Empty,
@@ -30,7 +35,7 @@ export default function ReviewsPage({ searchParams }: PageProps<"/home/reviews">
     <>
       <PageHeader
         title="Google reviews"
-        description="Every review on your Google profile. Our team replies to each one for you."
+        description="Every review on your Google profile. Reply here; your reply goes straight to Google."
       />
       <Suspense fallback={<ListSkeleton rows={5} />}>
         {searchParams.then((sp) => (
@@ -83,6 +88,12 @@ async function Reviews({ filters }: { filters: ReviewFilters }) {
         : filters.sort === "highest"
           ? q.order("star_rating", { ascending: false }).order("reviewed_at", { ascending: false })
           : q.order("reviewed_at", { ascending: false });
+  const { data: client } = await supabase
+    .from("clients")
+    .select("preferred_language")
+    .eq("id", business.id)
+    .single();
+  const fallbackLanguage = (client?.preferred_language as Language | undefined) ?? "en";
   const from = (filters.page - 1) * REVIEWS_PER_PAGE;
   const { data: rows, count } = await q.range(from, from + REVIEWS_PER_PAGE - 1);
   const pages = Math.max(1, Math.ceil((count ?? 0) / REVIEWS_PER_PAGE));
@@ -191,9 +202,19 @@ async function Reviews({ filters }: { filters: ReviewFilters }) {
                   </div>
                 ) : (
                   <div>
-                    <Pill tone="accent">Reply on the way</Pill>
+                    <Pill tone="accent">Needs a reply</Pill>
                   </div>
                 )}
+                <ReplyComposer
+                  action={ownerReplyAction.bind(null, r.id)}
+                  existingReply={r.reply_comment}
+                  options={thankYouReplies({
+                    reviewer: r.reviewer,
+                    stars: r.star_rating,
+                    business: business.name,
+                    language: replyLanguage(r.comment, fallbackLanguage),
+                  })}
+                />
               </li>
             ))}
           </ul>

@@ -1378,6 +1378,14 @@ export type Database = {
         };
         Returns: string;
       };
+      owner_approve_pending: {
+        Args: { p_by: string; p_post_id: string };
+        Returns: string;
+      };
+      owner_approve_post: {
+        Args: { p_by: string; p_post_id: string };
+        Returns: string;
+      };
       respond_to_post_approval: {
         Args: { p_approval_id: string; p_decision: string; p_note: string; p_via: string };
         Returns: string;

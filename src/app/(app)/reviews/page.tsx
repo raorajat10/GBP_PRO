@@ -8,7 +8,8 @@ import { replyLanguage } from "@/lib/reviews/language";
 import { thankYouReplies } from "@/lib/reviews/thank-you";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ListSkeleton } from "@/components/skeleton";
-import { ReplyComposer } from "./reply-composer";
+import { ReplyComposer } from "@/components/reply-composer";
+import { postReplyAction } from "./actions";
 
 export const metadata: Metadata = { title: "Review inbox" };
 
@@ -182,7 +183,7 @@ async function Inbox(f: { show: Show; client: string | null; stars: number | nul
                 </div>
               )}
               <ReplyComposer
-                reviewId={r.id}
+                action={postReplyAction.bind(null, r.id)}
                 existingReply={r.reply_comment}
                 options={thankYouReplies({
                   reviewer: r.reviewer,

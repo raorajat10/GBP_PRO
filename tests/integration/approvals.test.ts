@@ -15,6 +15,7 @@ import {
   setStandingApproval,
 } from "@/lib/approvals/service";
 import type { MessagingProvider } from "@/lib/messaging/types";
+import { createOwnerPost, ownerApprovePending } from "@/lib/posts/service";
 
 try {
   process.loadEnvFile(".env.local");
@@ -398,6 +399,71 @@ describe.skipIf(!configured)("approvals (service, real database)", () => {
     // Their other edits still work.
     const ok = await asManager.from("clients").update({ brand_notes: tag }).eq("id", linkClient);
     expect(ok.error).toBeNull();
+  });
+
+  it("the business's own login posts without approval; other logins can't", async () => {
+    const { data: o, error } = await service.auth.admin.createUser({
+      email: `${tag}-owner@example.com`,
+      email_confirm: true,
+      app_metadata: { role: "client" },
+    });
+    if (error) throw error;
+    const ownerId = o.user.id;
+    try {
+      await service.from("client_users").insert({ client_id: linkClient, user_id: ownerId });
+
+      const later = new Date(Date.now() + 2 * 3_600_000);
+      const r = await createOwnerPost({
+        clientId: linkClient,
+        userId: ownerId,
+        photo: null,
+        language: "en",
+        topicType: "STANDARD",
+        body: `${tag} Fresh stock of inverter batteries. Visit us today!`,
+        template: null,
+        scheduledFor: later,
+      });
+      expect(r.dueNow).toBe(false);
+      const p = await postStatus(r.postId);
+      expect(p.status).toBe("scheduled");
+      expect(Date.parse(p.scheduled_for!)).toBe(later.getTime());
+      expect(await approvalOf(r.postId)).toMatchObject({
+        status: "approved",
+        channel: "owner",
+        responded_via: "owner",
+        sent_by: ownerId,
+      });
+
+      // A login of another business (here: the manager) is refused, and nothing is left.
+      const before = (await service.from("posts").select("id").eq("client_id", linkClient)).data!
+        .length;
+      await expect(
+        createOwnerPost({
+          clientId: linkClient,
+          userId,
+          photo: null,
+          language: "en",
+          topicType: "STANDARD",
+          body: `${tag} sneaky`,
+          template: null,
+          scheduledFor: null,
+        }),
+      ).rejects.toThrow(/Couldn't schedule/);
+      const after = (await service.from("posts").select("id").eq("client_id", linkClient)).data!
+        .length;
+      expect(after).toBe(before);
+
+      // A post the team sent: the owner approves it from the portal.
+      const teamPost = await newPost(linkClient);
+      await sendPostForApproval({ postId: teamPost, userId, messaging: wa });
+      await expect(ownerApprovePending(teamPost, userId)).rejects.toThrow();
+      expect(await ownerApprovePending(teamPost, ownerId)).toBe("approved");
+      expect((await postStatus(teamPost)).status).toBe("scheduled");
+      expect((await approvalOf(teamPost)).responded_via).toBe("owner");
+      expect(await ownerApprovePending(teamPost, ownerId)).toBe("none");
+    } finally {
+      await service.auth.admin.deleteUser(ownerId);
+    }
   });
 
   it("garbage or unknown links show nothing", async () => {

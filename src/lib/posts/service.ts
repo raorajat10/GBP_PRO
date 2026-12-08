@@ -189,15 +189,33 @@ export async function templateDefaults(
   };
 }
 
-/** Create a draft post from a filled template (no AI). Caller checks access and the text. */
-export async function createPostFromTemplate(input: {
+async function removeMedia(mediaId: string | null) {
+  if (!mediaId) return;
+  const admin = createSupabaseAdminClient();
+  const { data: m } = await admin
+    .from("media_assets")
+    .delete()
+    .eq("id", mediaId)
+    .select("storage_path")
+    .single();
+  if (m) await admin.storage.from(BUCKET).remove([m.storage_path]);
+}
+
+/**
+ * Create a draft post from finished text (a filled template, or the owner's own words),
+ * no AI involved. Caller checks access and the text.
+ */
+async function createDirectPost(input: {
   clientId: string;
   userId: string;
   photo: Buffer | null;
   language: Language;
-  template: { key: string; title: string; topicType: TopicType };
+  topicType: TopicType;
   body: string;
-}): Promise<{ postId: string }> {
+  template: { key: string; title: string } | null;
+  scheduledFor?: Date | null;
+  author: "team" | "owner";
+}): Promise<{ postId: string; mediaId: string | null }> {
   const admin = createSupabaseAdminClient();
   const { locationId } = await businessFor(input.clientId);
   const mediaId = input.photo
@@ -210,6 +228,7 @@ export async function createPostFromTemplate(input: {
       ).mediaId
     : null;
 
+  const t = input.template;
   const { data: post, error } = await admin
     .from("posts")
     .insert({
@@ -217,32 +236,88 @@ export async function createPostFromTemplate(input: {
       location_id: locationId,
       status: "draft",
       language: input.language,
-      topic_type: input.template.topicType,
+      topic_type: input.topicType,
       body: input.body,
-      // Template text says "tap Call", so the button must be Call.
+      // Templates say "tap Call", and an owner's own post gets the same button.
       cta_type: "CALL",
       cta_url: null,
       media_asset_id: mediaId,
-      source_note: `Template: ${input.template.title}`,
-      ai_drafts: [{ angle: input.template.title, body: input.body }] as unknown as Json,
-      ai_model: `template:${input.template.key}`,
+      scheduled_for: input.scheduledFor?.toISOString() ?? null,
+      source_note: t
+        ? `Template: ${t.title}`
+        : input.author === "owner"
+          ? "Written by the business"
+          : "Written by the team",
+      ai_drafts: (t ? [{ angle: t.title, body: input.body }] : []) as unknown as Json,
+      ai_model: t ? `template:${t.key}` : input.author,
       created_by: input.userId,
     })
     .select("id")
     .single();
   if (error || !post) {
-    if (mediaId) {
-      const { data: m } = await admin
-        .from("media_assets")
-        .delete()
-        .eq("id", mediaId)
-        .select("storage_path")
-        .single();
-      if (m) await admin.storage.from(BUCKET).remove([m.storage_path]);
-    }
-    throw new PostError("Couldn't save the draft. Try again.");
+    await removeMedia(mediaId);
+    throw new PostError("Couldn't save the post. Try again.");
   }
-  return { postId: post.id };
+  return { postId: post.id, mediaId };
+}
+
+/** Team: create a draft post from a filled template (no AI). Caller checks access and text. */
+export async function createPostFromTemplate(input: {
+  clientId: string;
+  userId: string;
+  photo: Buffer | null;
+  language: Language;
+  template: { key: string; title: string; topicType: TopicType };
+  body: string;
+}): Promise<{ postId: string }> {
+  const { postId } = await createDirectPost({
+    ...input,
+    topicType: input.template.topicType,
+    author: "team",
+  });
+  return { postId };
+}
+
+/**
+ * A business's own login posts: create the post and approve it as the owner in one go, so
+ * it is scheduled (or due now). The database checks the login belongs to the business.
+ * Caller checks the text and schedule. Returns whether it is due now.
+ */
+export async function createOwnerPost(input: {
+  clientId: string;
+  userId: string;
+  photo: Buffer | null;
+  language: Language;
+  topicType: TopicType;
+  body: string;
+  template: { key: string; title: string } | null;
+  scheduledFor: Date | null;
+}): Promise<{ postId: string; dueNow: boolean }> {
+  const { postId, mediaId } = await createDirectPost({ ...input, author: "owner" });
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin.rpc("owner_approve_post", {
+    p_post_id: postId,
+    p_by: input.userId,
+  });
+  if (error) {
+    await admin.from("posts").delete().eq("id", postId);
+    await removeMedia(mediaId);
+    throw new PostError("Couldn't schedule the post. Try again.");
+  }
+  return { postId, dueNow: !input.scheduledFor || input.scheduledFor.getTime() <= Date.now() };
+}
+
+/**
+ * A business's own login approves a post the team sent them, from the portal. Returns
+ * the approval status afterwards ("approved", or why not). Caller checks the business.
+ */
+export async function ownerApprovePending(postId: string, userId: string): Promise<string> {
+  const { data, error } = await createSupabaseAdminClient().rpc("owner_approve_pending", {
+    p_post_id: postId,
+    p_by: userId,
+  });
+  if (error) throw new PostError("Couldn't approve the post. Try again.");
+  return data;
 }
 
 /** Write a fresh set of drafts for an existing draft post (e.g. in another language). */

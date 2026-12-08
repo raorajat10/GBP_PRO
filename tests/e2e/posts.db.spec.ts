@@ -92,7 +92,9 @@ test("photo + note gives 3 drafts; pick, edit, schedule and save", async ({ page
   await expect(page.getByRole("heading", { name: "Posts" })).toBeVisible();
   await page.getByRole("link", { name: "New post" }).click();
 
-  await page.getByLabel(/^Photo/).setInputFiles({
+  // The note form (battery clients also get the template form above it).
+  const noteForm = page.locator("form").filter({ hasText: "Write 3 drafts" });
+  await noteForm.getByLabel(/^Photo/).setInputFiles({
     name: "shop.jpg",
     mimeType: "image/jpeg",
     buffer: await testPhoto(),
@@ -100,15 +102,15 @@ test("photo + note gives 3 drafts; pick, edit, schedule and save", async ({ page
   await expect(page.getByAltText("Selected photo")).toBeVisible();
 
   // Phone numbers in the note are refused before any AI call.
-  await page.getByLabel("What is this post about?").fill("Offer! Call 98290 12345");
+  await noteForm.getByLabel("What is this post about?").fill("Offer! Call 98290 12345");
   await page.getByRole("button", { name: "Write 3 drafts" }).click();
   await expect(page.getByText("Leave phone numbers out")).toBeVisible();
   await expect(page.getByAltText("Selected photo")).toBeVisible(); // still selected
 
-  await page
+  await noteForm
     .getByLabel("What is this post about?")
     .fill("Exide inverter battery offer, 2-year warranty");
-  await expect(page.getByLabel("Language", { exact: true })).toHaveValue("hinglish"); // client's preference
+  await expect(noteForm.getByLabel("Language", { exact: true })).toHaveValue("hinglish"); // client's preference
   await page.getByRole("button", { name: "Write 3 drafts" }).click();
   await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/posts/[0-9a-f-]{36}$`), {
     timeout: 90_000,

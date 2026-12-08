@@ -6,6 +6,8 @@ import { listPosts } from "@/lib/posts/service";
 import { ListSkeleton } from "@/components/skeleton";
 import { PostStatusChip } from "@/components/post-status-chip";
 import { Empty, fmtDate, NoBusiness, nf, PageHeader, Panel } from "@/components/owner/ui";
+import { approveTeamPostAction, retryOwnPostAction } from "./actions";
+import { PostButton } from "./post-buttons";
 
 export const metadata: Metadata = { title: "Posts" };
 
@@ -27,20 +29,41 @@ export default function PostsPage({ searchParams }: PageProps<"/home/grow/posts"
     <>
       <PageHeader
         title="Posts"
-        description="Updates our team writes for your Google profile. Nothing goes live until you approve it."
+        description="Updates on your Google profile: the ones you write, and the ones our team prepares for you."
         actions={
-          <Link
-            href="/home/grow/post-bank"
-            className="bg-primary text-primary-ink rounded-lg px-4 py-2 font-semibold"
-          >
-            Send photos for posts
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/home/grow/posts/new"
+              className="bg-primary text-primary-ink rounded-lg px-4 py-2 font-semibold"
+            >
+              New post
+            </Link>
+            <Link
+              href="/home/grow/post-bank"
+              className="border-line bg-surface hover:border-primary rounded-lg border px-4 py-2 font-medium"
+            >
+              Send photos to our team
+            </Link>
+          </div>
         }
       />
       <Suspense fallback={<ListSkeleton rows={4} />}>
         {searchParams.then((sp) => {
           const f = FILTERS.find((x) => x.key === sp.show)?.key ?? "all";
-          return <Posts filter={f} />;
+          return (
+            <>
+              {sp.posted === "1" && (
+                <p
+                  role="status"
+                  className="bg-primary-soft text-primary rounded-lg px-3 py-2 text-sm"
+                >
+                  Your post is saved. It goes on Google at the time you chose (right away if you
+                  chose now) and shows as Live once Google has it.
+                </p>
+              )}
+              <Posts filter={f} />
+            </>
+          );
         })}
       </Suspense>
     </>
@@ -104,9 +127,18 @@ async function Posts({ filter }: { filter: FilterKey }) {
                 </div>
                 <p className="line-clamp-4 text-sm leading-relaxed">{p.body}</p>
                 {p.status === "pending_approval" && (
-                  <p className="text-ink-muted mt-auto text-xs">
-                    Approve it from the WhatsApp message or link our team sent you.
-                  </p>
+                  <PostButton
+                    action={approveTeamPostAction.bind(null, p.id)}
+                    label="Approve"
+                    pendingLabel="Approving…"
+                  />
+                )}
+                {p.status === "failed" && (
+                  <PostButton
+                    action={retryOwnPostAction.bind(null, p.id)}
+                    label="Try again"
+                    pendingLabel="Sending…"
+                  />
                 )}
               </div>
             </li>
@@ -117,7 +149,7 @@ async function Posts({ filter }: { filter: FilterKey }) {
           <Empty>
             {posts.length
               ? "No posts here."
-              : "No posts yet. Send us photos of your work and our team will turn them into posts."}
+              : "No posts yet. Tap New post to write one, or send us photos and our team will turn them into posts."}
           </Empty>
         </Panel>
       )}

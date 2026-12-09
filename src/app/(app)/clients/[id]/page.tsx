@@ -17,6 +17,7 @@ import { OwnerRequests } from "./owner-requests";
 import { EditListingSection } from "./edit-listing-section";
 import { AutoReplySection } from "./auto-reply-section";
 import { StandingApprovalSection } from "./standing-approval-section";
+import { ManagedBySection } from "./managed-by-section";
 
 export const metadata: Metadata = { title: "Client" };
 
@@ -93,6 +94,7 @@ async function ClientDetail({
       <EditListingSection clientId={client.id} />
       <OwnerRequests clientId={client.id} />
       <AutoReplySection clientId={client.id} />
+      <ManagedBySection clientId={client.id} isAdmin={isAdmin} />
       <StandingApprovalSection clientId={client.id} isAdmin={isAdmin} />
 
       <ClientForm

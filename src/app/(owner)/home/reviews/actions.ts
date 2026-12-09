@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { requireOwnerBusiness } from "@/lib/owner/context";
+import { noteReviewReplied } from "@/lib/owner/tasks";
 import { postReviewReply, replyProblem } from "@/lib/reviews/reply";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -17,7 +18,7 @@ export async function ownerReplyAction(
   _prev: ReplyState,
   fd: FormData,
 ): Promise<ReplyState> {
-  const { business } = await requireOwnerBusiness();
+  const { user, business } = await requireOwnerBusiness();
   if (!z.uuid().safeParse(reviewId).success) return { message: "Review not found." };
   // Read as the owner: row-level security already limits it to their businesses.
   const { data: review } = await (
@@ -35,6 +36,7 @@ export async function ownerReplyAction(
   if (problem) return { message: problem };
   const error = await postReviewReply(review, text, "owner");
   if (error) return { message: error };
+  await noteReviewReplied(business.id, user.id);
   refresh();
   return { ok: true, message: "Reply posted on Google." };
 }

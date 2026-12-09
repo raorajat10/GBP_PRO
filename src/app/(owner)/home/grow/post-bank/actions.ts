@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { requireOwnerBusiness } from "@/lib/owner/context";
+import { notePhotoAdded } from "@/lib/owner/tasks";
 import type { OwnerFormState } from "@/lib/owner/forms";
 import { PhotoError, PHOTO_RULES } from "@/lib/posts/photo";
 import { PostError, storeClientPhoto } from "@/lib/posts/service";
@@ -61,6 +62,7 @@ export async function addToPostBank(_: OwnerFormState, fd: FormData): Promise<Ow
       created_by: user.id,
     });
   if (error) return { message: "Couldn't save the photo. Try again." };
+  await notePhotoAdded(business.id, user.id);
   refresh();
   return { ok: true, message: "Sent to our team." };
 }

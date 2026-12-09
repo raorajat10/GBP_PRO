@@ -4,6 +4,8 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { attributeLabel } from "@/config/attributes";
 import { getOwnerContext, requireOwnerBusiness } from "@/lib/owner/context";
+import { taskForChangeArea } from "@/lib/owner/dashboard";
+import { markTaskDone } from "@/lib/owner/tasks";
 import { attributeChangeLines, CHANGE_AREAS, type OwnerFormState } from "@/lib/owner/forms";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 
@@ -24,6 +26,8 @@ async function saveRequest(area: string, message: string): Promise<OwnerFormStat
     .from("change_requests")
     .insert({ client_id: business.id, area, message, created_by: user.id });
   if (error) return { message: "Couldn't send your request. Try again." };
+  const key = taskForChangeArea(area);
+  if (key) await markTaskDone({ clientId: business.id, key, userId: user.id, how: "auto" });
   refresh();
   return { ok: true, message: "Sent to our team. We'll update Google and let you know." };
 }

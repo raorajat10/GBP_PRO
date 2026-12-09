@@ -5,7 +5,9 @@ import type { ListingEditState } from "@/components/listing-edit-form";
 import { parseListingForm } from "@/lib/gbp/listing-edit";
 import { editListing } from "@/lib/gbp/listing-service";
 import { GbpError } from "@/lib/gbp/types";
+import { tasksForListingEdit } from "@/lib/owner/dashboard";
 import { requireOwnerBusiness } from "@/lib/owner/context";
+import { markTasksDone } from "@/lib/owner/tasks";
 
 /** Owner edits their own live Google profile (phone, website, description, hours). */
 export async function editOwnListingAction(
@@ -22,6 +24,7 @@ export async function editOwnListingAction(
       userId: user.id,
       by: "owner",
     });
+    if (changed) await markTasksDone(business.id, tasksForListingEdit(parsed.edit), user.id);
     refresh();
     return changed
       ? { ok: true, message: `Saved to Google: ${changed}.` }

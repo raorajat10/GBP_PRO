@@ -240,6 +240,7 @@ export type Database = {
           business_name: string;
           created_at: string;
           google_review_link: string | null;
+          managed_by: string;
           reply_link: string | null;
           id: string;
           industry: string | null;
@@ -263,6 +264,7 @@ export type Database = {
           business_name: string;
           created_at?: string;
           google_review_link?: string | null;
+          managed_by?: string;
           reply_link?: string | null;
           id?: string;
           industry?: string | null;
@@ -285,6 +287,7 @@ export type Database = {
           business_name?: string;
           created_at?: string;
           google_review_link?: string | null;
+          managed_by?: string;
           reply_link?: string | null;
           id?: string;
           industry?: string | null;
@@ -963,6 +966,45 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "notifications_client_id_fkey";
+            columns: ["client_id"];
+            isOneToOne: false;
+            referencedRelation: "clients";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      owner_task_done: {
+        Row: {
+          client_id: string;
+          done_at: string;
+          done_by: string | null;
+          how: string;
+          id: string;
+          period: string;
+          task_key: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          client_id: string;
+          done_at?: string;
+          done_by?: string | null;
+          how: string;
+          id?: string;
+          period: string;
+          task_key: string;
+        };
+        Update: {
+          client_id?: string;
+          done_at?: string;
+          done_by?: string | null;
+          how?: string;
+          id?: string;
+          period?: string;
+          task_key?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "owner_task_done_client_id_fkey";
             columns: ["client_id"];
             isOneToOne: false;
             referencedRelation: "clients";

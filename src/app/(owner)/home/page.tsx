@@ -12,6 +12,7 @@ import {
   teamWorkItems,
   type OwnerAuditItem,
 } from "@/lib/owner/dashboard";
+import { doneThisMonth, managedBy, photosThisMonth } from "@/lib/owner/tasks";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ListSkeleton } from "@/components/skeleton";
 import { scoreBand } from "@/components/score-badge";
@@ -21,6 +22,8 @@ import { PostStatusChip } from "@/components/post-status-chip";
 import { Empty, fmtDate, NoBusiness, nf, Panel, Pill, Stars } from "@/components/owner/ui";
 import { TopCompetitors } from "@/components/owner/top-competitors";
 import { ShareReviewLink } from "./share-review-link";
+import { markTaskDoneAction } from "./task-actions";
+import { TaskDoneButton } from "./task-done-button";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -53,7 +56,7 @@ async function ClientHome() {
 
   const reviewSlug = business.status === "active" ? business.slug : null;
   const supabase = await createSupabaseServerClient();
-  const [audit, postsResult] = await Promise.all([
+  const [audit, postsResult, mode, done, photosAdded] = await Promise.all([
     location ? getLatestAudit(location.id) : Promise.resolve(null),
     supabase
       .from("posts")
@@ -62,6 +65,9 @@ async function ClientHome() {
       .in("status", SHOWN_POST_STATUSES)
       .order("updated_at", { ascending: false })
       .limit(20),
+    managedBy(business.id),
+    doneThisMonth(business.id),
+    photosThisMonth(business.id),
   ]);
   const posts = postsResult.data ?? [];
   const pendingApprovals = posts.filter((p) => p.status === "pending_approval").length;
@@ -72,9 +78,17 @@ async function ClientHome() {
     points: i.points,
     pointsMax: i.pointsMax,
     rank: i.rank,
+    fixText: i.fixText,
   }));
-  const tasks = ownerTasks({ items, pendingApprovals, reviewPageSlug: reviewSlug });
-  const teamWork = teamWorkItems(items);
+  const tasks = ownerTasks({
+    managedBy: mode,
+    items,
+    pendingApprovals,
+    reviewPageSlug: reviewSlug,
+    done,
+    photosThisMonth: photosAdded,
+  });
+  const teamWork = mode === "team" ? teamWorkItems(items) : [];
 
   return (
     <>
@@ -182,16 +196,44 @@ async function ClientHome() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Panel id="focus" title="Your focus" description="Small things only you can do">
-          {tasks.length ? (
+        <Panel
+          id="focus"
+          title="Your tasks"
+          description={
+            mode === "owner"
+              ? "What your profile needs this month, biggest win first"
+              : "Small things only you can do"
+          }
+        >
+          {tasks.open.length ? (
             <ul className="flex flex-col gap-3">
-              {tasks.map((t) => (
+              {tasks.open.map((t) => (
                 <li key={t.id} className="border-line rounded-xl border p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-semibold">{t.title}</p>
                     <Pill tone="primary">{t.tag}</Pill>
                   </div>
                   <p className="text-ink-muted mt-1 text-sm">{t.why}</p>
+                  {t.progress && (
+                    <div className="mt-3 flex items-center gap-3">
+                      <div
+                        className="bg-paper h-2 flex-1 overflow-hidden rounded-full"
+                        role="progressbar"
+                        aria-label={`${t.progress.done} of ${t.progress.target} done this month`}
+                        aria-valuemin={0}
+                        aria-valuemax={t.progress.target}
+                        aria-valuenow={t.progress.done}
+                      >
+                        <div
+                          className="bg-primary h-full rounded-full"
+                          style={{ width: `${(t.progress.done / t.progress.target) * 100}%` }}
+                        />
+                      </div>
+                      <span className="text-ink-muted text-xs tabular-nums">
+                        {t.progress.done} of {t.progress.target} this month
+                      </span>
+                    </div>
+                  )}
                   {t.action?.kind === "share-review-page" && (
                     <div className="mt-3">
                       <ShareReviewLink
@@ -201,11 +243,52 @@ async function ClientHome() {
                       />
                     </div>
                   )}
+                  {(t.action?.kind === "link" || t.canMarkDone) && (
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {t.action?.kind === "link" && (
+                        <Link
+                          href={t.action.href}
+                          className="bg-primary text-primary-ink rounded-lg px-3 py-1.5 text-sm font-semibold"
+                        >
+                          {t.action.label}
+                        </Link>
+                      )}
+                      {t.canMarkDone && (
+                        <TaskDoneButton action={markTaskDoneAction.bind(null, t.id)} />
+                      )}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
           ) : (
-            <Empty>Nothing needs you right now. We&apos;ll message you on WhatsApp.</Empty>
+            <Empty>
+              {tasks.completed.length
+                ? "All done for this month. Well done!"
+                : mode === "owner"
+                  ? "Nothing needs fixing right now."
+                  : "Nothing needs you right now. We'll message you on WhatsApp."}
+            </Empty>
+          )}
+
+          {tasks.completed.length > 0 && (
+            <div className="border-line border-t pt-4">
+              <p className="text-ink-muted text-sm font-medium">Completed this month:</p>
+              <ul className="mt-2 flex flex-col gap-2 text-sm">
+                {tasks.completed.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center gap-2">
+                    <span
+                      className="bg-success/10 text-success inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                      aria-hidden="true"
+                    >
+                      ✓
+                    </span>
+                    <span className="text-ink-muted line-through">{c.title}</span>
+                    <Pill tone="success">Completed {fmtDate(c.doneAt)}</Pill>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
 
           {teamWork.length > 0 && (

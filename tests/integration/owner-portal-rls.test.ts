@@ -31,6 +31,7 @@ const TABLES = [
   "rank_keywords",
   "rank_scans",
   "rank_scan_points",
+  "owner_task_done",
 ] as const;
 
 describe.skipIf(!configured)("owner portal tables: row-level security", () => {
@@ -116,6 +117,9 @@ describe.skipIf(!configured)("owner portal tables: row-level security", () => {
         }),
         service.from("card_events").insert({ client_id: c, kind: "view" }),
         service.from("review_feedback").insert({ client_id: c, message: "private note" }),
+        service
+          .from("owner_task_done")
+          .insert({ client_id: c, task_key: "photos", period: "2026-12", how: "auto" }),
       ]);
       for (const r of results) if (r.error) throw r.error;
       const { data: kw, error: kwErr } = await service
@@ -210,5 +214,20 @@ describe.skipIf(!configured)("owner portal tables: row-level security", () => {
       .eq("client_id", clientA)
       .single();
     expect(data?.read_at).toBeNull();
+  });
+
+  it("owners can't tick tasks or change who manages the profile themselves", async () => {
+    const tick = await users.ownerA.client
+      .from("owner_task_done")
+      .insert({ client_id: clientA, task_key: "posts", period: "2026-12", how: "manual" });
+    expect(tick.error).not.toBeNull();
+    const mode = await users.managerB.client
+      .from("clients")
+      .update({ managed_by: "owner" })
+      .eq("id", clientB)
+      .select();
+    expect(mode.error).not.toBeNull();
+    const { data } = await service.from("clients").select("managed_by").eq("id", clientB).single();
+    expect(data?.managed_by).toBe("team");
   });
 });

@@ -340,7 +340,7 @@ test("owner sees score, trend, breakdown, focus, numbers, reviews and posts", as
     "4",
   );
 
-  const focus = page.getByRole("region", { name: "Your focus" });
+  const focus = page.getByRole("region", { name: "Your tasks" });
   await expect(focus.getByText("Approve the post waiting for you")).toBeVisible();
   await expect(focus.getByText("Ask one happy customer for a Google review")).toBeVisible();
   await expect(focus.getByText("Send us 3–5 new photos of your work")).toBeVisible();
@@ -631,4 +631,70 @@ test("settings: owner renames themselves", async ({ page }) => {
   await expect(page.getByText("Saved.")).toBeVisible();
   await page.goto("/home");
   await expect(page.getByRole("heading", { name: `Namaste, ${tag} Owner Ji` })).toBeVisible();
+});
+
+test("business runs its own profile: tasks from the audit, photos to Google, done list", async ({
+  page,
+}) => {
+  await signInAsAdmin(page);
+  await page.goto(`/clients/${alphaId}`);
+  const section = page.getByRole("region", { name: "Who manages the Google profile" });
+  await section.getByRole("radio", { name: /The business itself/ }).check();
+  await section.getByRole("button", { name: "Save" }).click();
+  await expect(section.getByText(/^Saved\. The owner's dashboard now lists/)).toBeVisible();
+
+  await signInAsOwner(page);
+  const tasks = page.getByRole("region", { name: "Your tasks" });
+  await expect(tasks.getByText("Ask one happy customer for a Google review")).toBeVisible();
+  await expect(tasks.getByText("Write a fuller business description")).toBeVisible();
+  await expect(tasks.getByText("Add 3–5 new photos to Google")).toBeVisible();
+  await expect(tasks.getByText("Send us 3–5 new photos of your work")).toHaveCount(0);
+  await expect(tasks.getByText("Our team is working on:")).toHaveCount(0);
+  await expect(tasks.getByText("0 of 3 this month")).toBeVisible();
+
+  const sharp = (await import("sharp")).default;
+  const jpg = await sharp({
+    create: {
+      width: 800,
+      height: 600,
+      channels: 3,
+      background: { r: 90, g: 120, b: 170 },
+      noise: { type: "gaussian", mean: 128, sigma: 40 },
+    },
+  })
+    .jpeg({ quality: 90 })
+    .toBuffer();
+  // Point the profile at a sample Google account the mock provider accepts uploads for.
+  const { MockGbpProvider } = await import("../../src/lib/gbp/mock/provider");
+  const accountName = `accounts/sample-owner-${tag}`;
+  const [sample] = await new MockGbpProvider().listLocations({ accountName, refreshToken: null });
+  await service
+    .from("gbp_connections")
+    .update({ google_account_name: accountName, status: "connected" })
+    .eq("client_id", alphaId);
+  await service
+    .from("locations")
+    .update({ gbp_account_name: accountName, gbp_location_name: sample.name })
+    .eq("client_id", alphaId);
+
+  await tasks.getByRole("link", { name: "Add photos" }).click();
+  await expect(page.getByRole("heading", { name: "Add photos to Google" })).toBeVisible();
+  await page
+    .getByLabel("Choose a photo")
+    .setInputFiles({ name: "shop.jpg", mimeType: "image/jpeg", buffer: jpg });
+  await page.getByLabel("Where on your profile").selectOption("EXTERIOR");
+  await page.getByRole("button", { name: "Add to Google" }).click();
+  await expect(page.getByText(/^Added to Google\./)).toBeVisible();
+
+  await page.goto("/home");
+  await expect(tasks.getByText("1 of 3 this month")).toBeVisible();
+  const reviewTask = tasks
+    .getByRole("listitem")
+    .filter({ hasText: "Ask one happy customer for a Google review" });
+  await reviewTask.getByRole("button", { name: "Mark as done" }).click();
+  const done = tasks.getByRole("listitem").filter({ hasText: "Completed" });
+  await expect(done.getByText("Ask one happy customer for a Google review")).toBeVisible();
+  await expect(tasks.getByRole("button", { name: "Mark as done" })).not.toHaveCount(0);
+
+  await service.from("clients").update({ managed_by: "team" }).eq("id", alphaId);
 });

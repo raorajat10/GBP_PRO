@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { getOwnerContext } from "@/lib/owner/context";
+import { PHOTOS_PER_MONTH } from "@/lib/owner/dashboard";
+import { managedBy, photosThisMonth } from "@/lib/owner/tasks";
 import { ListSkeleton } from "@/components/skeleton";
 import { PhotoUploadForm } from "@/components/owner/photo-upload-form";
 import {
@@ -33,7 +35,7 @@ export default function PhotosPage() {
     <>
       <PageHeader
         title="Photos"
-        description="Profiles with fresh photos get more calls. Send us photos and our team adds the best ones to Google."
+        description="Profiles with fresh photos get more calls. Aim for a few new ones every month."
       />
       <Suspense fallback={<ListSkeleton rows={3} />}>
         <Photos />
@@ -46,6 +48,10 @@ async function Photos() {
   const { business, snapshot } = await getOwnerContext();
   if (!business) return <NoBusiness />;
   if (!snapshot) return <NoProfile what="Your photos" />;
+  const [mode, addedThisMonth] = await Promise.all([
+    managedBy(business.id),
+    photosThisMonth(business.id),
+  ]);
   const ph = snapshot.photos;
   const byCat = ph.byCategory;
 
@@ -63,14 +69,29 @@ async function Photos() {
       </div>
 
       <Panel
-        title="Send photos to our team"
-        description="We check each photo and add it to the right place on your profile."
+        title={mode === "owner" ? "Add photos to Google" : "Send photos to our team"}
+        description={
+          mode === "owner"
+            ? "Each photo goes straight onto your Google profile."
+            : "We check each photo and add it to the right place on your profile."
+        }
       >
-        <PhotoUploadForm
-          withDate={false}
-          defaultCaption="For my Google profile photos"
-          submitLabel="Send photo"
-        />
+        <p className="text-sm" role="status">
+          This month: <span className="font-semibold">{nf.format(addedThisMonth)}</span>{" "}
+          {addedThisMonth === 1 ? "photo" : "photos"}
+          {addedThisMonth >= PHOTOS_PER_MONTH
+            ? ". Monthly photo task completed."
+            : `, add ${PHOTOS_PER_MONTH - addedThisMonth} more to complete this month's task.`}
+        </p>
+        {mode === "owner" ? (
+          <PhotoUploadForm withDate={false} toGoogle submitLabel="Add to Google" />
+        ) : (
+          <PhotoUploadForm
+            withDate={false}
+            defaultCaption="For my Google profile photos"
+            submitLabel="Send photo"
+          />
+        )}
         <p className="text-ink-muted text-sm">
           Want a photo posted as an update instead? Use the{" "}
           <Link href="/home/grow/post-bank" className="text-primary font-medium hover:underline">

@@ -92,29 +92,7 @@ export async function addPostBankPhotoToGoogle(input: {
   if (!item || item.client_id !== input.clientId || !item.media) {
     throw new GbpError("Photo not found.", "not_found");
   }
-  const { data: loc } = await admin
-    .from("locations")
-    .select("id")
-    .eq("client_id", input.clientId)
-    .order("created_at")
-    .limit(1)
-    .maybeSingle();
-  if (!loc) throw new GbpError("Link the Google profile first.", "not_found");
-  const { data: signed } = await admin.storage
-    .from("media")
-    .createSignedUrl(item.media.storage_path, PHOTO_LINK_SECONDS);
-  if (!signed?.signedUrl) throw new GbpError("Couldn't prepare the photo for Google.");
-
-  const target = await locationTarget(loc.id);
-  try {
-    await target.provider.addPhoto(target.creds, target.locationName, {
-      sourceUrl: signed.signedUrl,
-      category: input.category,
-    });
-  } catch (e) {
-    await target.onAuthError(e);
-    throw e;
-  }
+  await sendPhotoToGoogle(input.clientId, item.media.storage_path, input.category);
   await admin.from("post_bank_items").update({ status: "used" }).eq("id", item.id);
   await notifyClient({
     clientId: input.clientId,
@@ -122,4 +100,58 @@ export async function addPostBankPhotoToGoogle(input: {
     title: "Your photo was added to Google",
     link: "/home/listing/photos",
   });
+}
+
+/** Put a photo from our storage on the client's Google profile. */
+async function sendPhotoToGoogle(
+  clientId: string,
+  storagePath: string,
+  category: MediaCategory,
+): Promise<void> {
+  const admin = createSupabaseAdminClient();
+  const { data: loc } = await admin
+    .from("locations")
+    .select("id")
+    .eq("client_id", clientId)
+    .order("created_at")
+    .limit(1)
+    .maybeSingle();
+  if (!loc) throw new GbpError("Link the Google profile first.", "not_found");
+  const { data: signed } = await admin.storage
+    .from("media")
+    .createSignedUrl(storagePath, PHOTO_LINK_SECONDS);
+  if (!signed?.signedUrl) throw new GbpError("Couldn't prepare the photo for Google.");
+
+  const target = await locationTarget(loc.id);
+  try {
+    await target.provider.addPhoto(target.creds, target.locationName, {
+      sourceUrl: signed.signedUrl,
+      category,
+    });
+  } catch (e) {
+    await target.onAuthError(e);
+    throw e;
+  }
+}
+
+/**
+ * Owner who runs their own profile: put a photo they just stored straight on Google, and
+ * keep a record of it (a used post bank item) so it counts towards the month's photos.
+ */
+export async function addOwnerPhotoToGoogle(input: {
+  clientId: string;
+  userId: string;
+  mediaId: string;
+  storagePath: string;
+  category: MediaCategory;
+}): Promise<void> {
+  await sendPhotoToGoogle(input.clientId, input.storagePath, input.category);
+  const { error } = await createSupabaseAdminClient().from("post_bank_items").insert({
+    client_id: input.clientId,
+    media_asset_id: input.mediaId,
+    caption: "Added to Google by the owner",
+    status: "used",
+    created_by: input.userId,
+  });
+  if (error) console.error("Recording the owner's Google photo failed", error);
 }

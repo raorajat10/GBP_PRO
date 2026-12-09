@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { LANGUAGES } from "@/lib/clients/schema";
 import { requireOwnerBusiness } from "@/lib/owner/context";
+import { markTaskDone } from "@/lib/owner/tasks";
 import type { OwnerFormState } from "@/lib/owner/forms";
 import { PhotoError, PHOTO_RULES } from "@/lib/posts/photo";
 import { publishDuePosts, publishNow } from "@/lib/posts/publish";
@@ -128,6 +129,7 @@ export async function createOwnPostAction(
       scheduledFor: "when" in when ? when.when : null,
     });
     if (dueNow) publishSoon();
+    await markTaskDone({ clientId: business.id, key: "posts", userId: user.id, how: "auto" });
   } catch (e) {
     if (e instanceof PhotoError) return { errors: { photo: [e.message] } };
     if (e instanceof PostError) return { message: e.message };
@@ -167,6 +169,8 @@ export async function approveTeamPostAction(
     };
   }
   publishSoon();
+  const clientId = await postClientId(postId);
+  if (clientId) await markTaskDone({ clientId, key: "approvals", userId: user.id, how: "auto" });
   refresh();
   return { ok: true, message: "Approved. It goes live at its time." };
 }

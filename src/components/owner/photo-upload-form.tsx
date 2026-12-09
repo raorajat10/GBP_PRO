@@ -3,6 +3,8 @@
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import type { OwnerFormState } from "@/lib/owner/forms";
 import { addToPostBank } from "@/app/(owner)/home/grow/post-bank/actions";
+import { addPhotoToOwnGoogle } from "@/app/(owner)/home/listing/photos/actions";
+import { PHOTO_CATEGORIES } from "@/lib/gbp/listing-edit";
 
 const MAX_SIDE = 1600;
 
@@ -26,23 +28,31 @@ async function shrink(file: File): Promise<Blob | null> {
   }
 }
 
-/** Send one photo to our team, with an optional note and (for posts) a date. */
+/**
+ * Send one photo to our team, with an optional note and (for posts) a date; or, for an
+ * owner who runs their own profile, put it straight on Google under a chosen category.
+ */
 export function PhotoUploadForm({
   withDate,
   defaultCaption = "",
   captionLabel = "Note for our team (optional)",
   submitLabel = "Send to our team",
+  toGoogle = false,
 }: {
   withDate: boolean;
   defaultCaption?: string;
   captionLabel?: string;
   submitLabel?: string;
+  toGoogle?: boolean;
 }) {
-  const [state, action, pending] = useActionState<OwnerFormState, FormData>(addToPostBank, {});
+  const [state, action, pending] = useActionState<OwnerFormState, FormData>(
+    toGoogle ? addPhotoToOwnGoogle : addToPostBank,
+    {},
+  );
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
-  const ids = { photo: useId(), caption: useId(), date: useId() };
+  const ids = { photo: useId(), caption: useId(), date: useId(), category: useId() };
 
   useEffect(
     () => () => {
@@ -106,23 +116,48 @@ export function PhotoUploadForm({
           onChange={(e) => onPhoto(e.target.files?.[0])}
         />
         <div className="flex min-w-56 flex-1 flex-col gap-3">
-          <div className="flex flex-col gap-1">
-            <label htmlFor={ids.caption} className="text-sm font-medium">
-              {captionLabel}
-            </label>
-            <textarea
-              id={ids.caption}
-              name="caption"
-              rows={2}
-              maxLength={1000}
-              defaultValue={defaultCaption}
-              placeholder="For example: 5 kW rooftop system we finished in Bagru last week."
-              className="border-line bg-surface rounded-lg border px-3 py-2 text-sm"
-            />
-            {state.errors?.caption && (
-              <p className="text-danger text-sm">{state.errors.caption[0]}</p>
-            )}
-          </div>
+          {toGoogle ? (
+            <div className="flex flex-col gap-1">
+              <label htmlFor={ids.category} className="text-sm font-medium">
+                Where on your profile
+              </label>
+              <select
+                id={ids.category}
+                name="category"
+                defaultValue="ADDITIONAL"
+                className="border-line bg-surface w-56 rounded-lg border px-3 py-2 text-sm"
+              >
+                {PHOTO_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              {state.errors?.category && (
+                <p className="text-danger text-sm">{state.errors.category[0]}</p>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-1">
+                <label htmlFor={ids.caption} className="text-sm font-medium">
+                  {captionLabel}
+                </label>
+                <textarea
+                  id={ids.caption}
+                  name="caption"
+                  rows={2}
+                  maxLength={1000}
+                  defaultValue={defaultCaption}
+                  placeholder="For example: 5 kW rooftop system we finished in Bagru last week."
+                  className="border-line bg-surface rounded-lg border px-3 py-2 text-sm"
+                />
+                {state.errors?.caption && (
+                  <p className="text-danger text-sm">{state.errors.caption[0]}</p>
+                )}
+              </div>
+            </>
+          )}
           {withDate && (
             <div className="flex flex-col gap-1">
               <label htmlFor={ids.date} className="text-sm font-medium">

@@ -444,21 +444,75 @@ test("business info shows the profile and sends a change request", async ({ page
   ).toBeVisible();
 });
 
-test("attributes: flipping a switch asks for only that change", async ({ page }) => {
+/** Point the profile at a sample Google account the mock provider accepts changes for. */
+async function useSampleGoogle() {
+  const { MockGbpProvider } = await import("../../src/lib/gbp/mock/provider");
+  const accountName = `accounts/sample-owner-${tag}`;
+  const [sample] = await new MockGbpProvider().listLocations({ accountName, refreshToken: null });
+  await service
+    .from("gbp_connections")
+    .update({ google_account_name: accountName, status: "connected" })
+    .eq("client_id", alphaId);
+  await service
+    .from("locations")
+    .update({ gbp_account_name: accountName, gbp_location_name: sample.name })
+    .eq("client_id", alphaId);
+}
+
+/** Saving to Google re-scores the profile; put the seeded audits back for later tests. */
+async function dropNewAudits() {
+  await service
+    .from("audits")
+    .delete()
+    .eq("client_id", alphaId)
+    .gt("created_at", new Date(now).toISOString());
+}
+
+test("attributes: switches go straight to Google; what Google lacks goes to the team", async ({
+  page,
+}) => {
+  await useSampleGoogle();
   await signInAsOwner(page);
   await page.goto("/home/listing/attributes");
   const upi = page.getByRole("switch", { name: "UPI (GPay, PhonePe, Paytm)" });
   await expect(upi).toHaveAttribute("aria-checked", "true");
   await page.getByRole("switch", { name: "Free parking" }).click();
-  await page.getByRole("button", { name: "Ask our team to update Google" }).click();
-  await expect(page.getByText("Sent to our team.", { exact: false })).toBeVisible();
+  await upi.click(); // the sample Google doesn't offer UPI, so this one goes to the team
+  await page.getByRole("button", { name: "Save to Google" }).click();
+  await expect(page.getByText("Saved to Google: Free parking.", { exact: false })).toBeVisible();
+  await expect(page.getByText("so we sent it to our team", { exact: false })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Free parking" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
   const { data } = await service
     .from("change_requests")
     .select("message")
     .eq("client_id", alphaId)
     .eq("area", "attributes")
     .single();
-  expect(data?.message).toBe("Turn on: Free parking");
+  expect(data?.message).toBe("Turn off: UPI (GPay, PhonePe, Paytm)");
+  await dropNewAudits();
+});
+
+test("services: owner edits the list and it goes straight to Google", async ({ page }) => {
+  await useSampleGoogle();
+  await signInAsOwner(page);
+  await page.goto("/home/listing/services");
+  await expect(page.getByText("2 services on Google")).toBeVisible();
+  const box = page.getByLabel("Your services, one per line");
+  await expect(box).toHaveValue("Rooftop solar installation\nSolar maintenance");
+  await box.fill("- Rooftop solar installation\n- Solar panel cleaning\n- Net metering help");
+  await page.getByRole("button", { name: "Save services to Google" }).click();
+  await expect(page.getByText("Saved to Google: 2 services added, 1 removed.")).toBeVisible();
+  await expect(page.getByText("3 services on Google")).toBeVisible();
+  const { data } = await service
+    .from("change_requests")
+    .select("id")
+    .eq("client_id", alphaId)
+    .eq("area", "services");
+  expect(data).toEqual([]);
+  await dropNewAudits();
 });
 
 test("reviews: summary, filters and replies", async ({ page }) => {
@@ -667,18 +721,7 @@ test("business runs its own profile: tasks from the audit, photos to Google, don
   })
     .jpeg({ quality: 90 })
     .toBuffer();
-  // Point the profile at a sample Google account the mock provider accepts uploads for.
-  const { MockGbpProvider } = await import("../../src/lib/gbp/mock/provider");
-  const accountName = `accounts/sample-owner-${tag}`;
-  const [sample] = await new MockGbpProvider().listLocations({ accountName, refreshToken: null });
-  await service
-    .from("gbp_connections")
-    .update({ google_account_name: accountName, status: "connected" })
-    .eq("client_id", alphaId);
-  await service
-    .from("locations")
-    .update({ gbp_account_name: accountName, gbp_location_name: sample.name })
-    .eq("client_id", alphaId);
+  await useSampleGoogle();
 
   await tasks.getByRole("link", { name: "Add photos" }).click();
   await expect(page.getByRole("heading", { name: "Add photos to Google" })).toBeVisible();

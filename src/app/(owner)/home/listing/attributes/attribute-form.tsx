@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import type { OwnerFormState } from "@/lib/owner/forms";
 import { requestAttributeChange } from "../actions";
 
-/** Yes/No switches per attribute; sending asks our team to apply only what changed. */
+/** Yes/No switches per attribute; saving sends only what changed straight to Google. */
 export function AttributeForm({
   groups,
   current,
@@ -77,7 +77,7 @@ export function AttributeForm({
           disabled={pending || !changed}
           className="bg-primary text-primary-ink rounded-lg px-4 py-2 font-semibold disabled:opacity-50"
         >
-          {pending ? "Sending…" : "Ask our team to update Google"}
+          {pending ? "Saving to Google…" : "Save to Google"}
         </button>
         {changed ? (
           <button

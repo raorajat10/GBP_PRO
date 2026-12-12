@@ -9,6 +9,8 @@ import { dailyForListingEdit } from "@/lib/owner/daily";
 import { markDailyDone, markTaskDone } from "@/lib/owner/tasks";
 import { attributeChangeLines, CHANGE_AREAS, type OwnerFormState } from "@/lib/owner/forms";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { editAttributes } from "@/lib/gbp/listing-service";
+import { GbpError } from "@/lib/gbp/types";
 
 const areas = CHANGE_AREAS.map((a) => a.value) as [string, ...string[]];
 
@@ -43,15 +45,47 @@ export async function requestChange(_: OwnerFormState, fd: FormData): Promise<Ow
   return saveRequest(parsed.data.area, parsed.data.message);
 }
 
-/** Attribute toggles → one change request listing only what differs from Google. */
+/**
+ * Attribute switches go straight to Google. Anything Google doesn't offer this profile is
+ * sent to our team as a change request.
+ */
 export async function requestAttributeChange(
   _: OwnerFormState,
   fd: FormData,
 ): Promise<OwnerFormState> {
-  const { snapshot } = await getOwnerContext();
-  if (!snapshot) return { message: "Your Google profile isn't linked yet." };
+  const { user, business, snapshot } = await getOwnerContext();
+  if (!business || !snapshot) return { message: "Your Google profile isn't linked yet." };
   const wanted = fd.getAll("attr").filter((v): v is string => typeof v === "string");
   const lines = attributeChangeLines(snapshot.profile.attributes, wanted, attributeLabel);
   if (!lines.length) return { message: "Nothing changed. Flip a switch first." };
-  return saveRequest("attributes", lines.join("\n"));
+  try {
+    const { applied, unsupported } = await editAttributes({
+      clientId: business.id,
+      wanted,
+      userId: user.id,
+      by: "owner",
+      label: attributeLabel,
+    });
+    if (applied.length) {
+      await markTaskDone({
+        clientId: business.id,
+        key: "attributes",
+        userId: user.id,
+        how: "auto",
+      });
+      await markDailyDone(business.id, dailyForListingEdit(["attributes"]), user.id);
+    }
+    refresh();
+    const sent = applied.length
+      ? `Saved to Google: ${applied.map(attributeLabel).join(", ")}.`
+      : "";
+    const team = unsupported.length
+      ? `Google doesn't offer ${unsupported.map(attributeLabel).join(", ")} here, so we sent ${unsupported.length === 1 ? "it" : "them"} to our team.`
+      : "";
+    return { ok: true, message: [sent, team].filter(Boolean).join(" ") };
+  } catch (e) {
+    if (e instanceof GbpError) return { message: e.message };
+    console.error(e);
+    return { message: "Couldn't reach Google. Try again." };
+  }
 }

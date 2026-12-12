@@ -211,6 +211,30 @@ export class MockGbpProvider implements GbpProvider {
     if (!Object.keys(edit).length) throw new GbpError("Nothing to change.");
   }
 
+  /** Sample services edit: checks the profile exists; sample data itself never changes. */
+  async updateServices(
+    creds: GbpCredentials,
+    locationName: string,
+    services: string[],
+  ): Promise<void> {
+    this.find(creds, locationName);
+    if (services.some((s) => !s.trim())) throw new GbpError("A service needs a name.");
+  }
+
+  /** Sample attributes edit: every switch is "offered" except UPI, to exercise the fallback. */
+  async updateAttributes(
+    creds: GbpCredentials,
+    locationName: string,
+    change: { on: string[]; off: string[] },
+  ): Promise<{ applied: string[]; unsupported: string[] }> {
+    this.find(creds, locationName);
+    const all = [...change.on, ...change.off];
+    return {
+      applied: all.filter((k) => k !== "accepts_upi"),
+      unsupported: all.filter((k) => k === "accepts_upi"),
+    };
+  }
+
   /** Sample photo upload: checks the profile and link, stores nothing. */
   async addPhoto(
     creds: GbpCredentials,

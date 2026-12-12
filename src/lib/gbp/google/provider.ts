@@ -31,8 +31,11 @@ import {
   toGbpLocation,
   toGbpMedia,
   toGbpReview,
+  toAttributeWrite,
+  toServiceItems,
   v4LocationPath,
   type RawAttribute,
+  type RawAttributeMetadata,
   type RawLocalPost,
   type RawLocation,
   type RawMedia,
@@ -238,25 +241,114 @@ export class GoogleGbpProvider implements GbpProvider {
       const { updateMask, body } = toGooglePatch(edit);
       if (!updateMask) throw new GbpError("Nothing to change.");
       const token = await this.accessToken(creds);
-      const res = await this.fetchImpl(
-        `${INFO}/${location}?updateMask=${encodeURIComponent(updateMask)}`,
-        {
-          method: "PATCH",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-          cache: "no-store",
-          signal: AbortSignal.timeout(20_000),
-        },
-      );
-      const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-      if (res.status === 400) {
-        throw new GbpError(`Google refused the change: ${data.error?.message ?? "invalid value"}`);
-      }
-      if (res.status === 404) throw new GbpError("Google couldn't find this profile.", "not_found");
-      if (!res.ok) throw classifyGoogleError(res.status, data);
+      await this.patchLocation(location, updateMask, body, token);
     } catch (e) {
       throw toGbpError(e);
     }
+  }
+
+  async updateServices(
+    creds: GbpCredentials,
+    locationName: string,
+    services: string[],
+  ): Promise<void> {
+    try {
+      const location = assertLocationName(locationName);
+      const token = await this.accessToken(creds);
+      // Read what Google has now, so existing services keep their price and details.
+      const raw = (await this.get(
+        `${INFO}/${location}?readMask=serviceItems,categories`,
+        token,
+      )) as RawLocation;
+      let serviceItems;
+      try {
+        serviceItems = toServiceItems(
+          services,
+          raw.serviceItems ?? [],
+          raw.categories?.primaryCategory?.name ?? null,
+        );
+      } catch (e) {
+        throw new GbpError(e instanceof Error ? e.message : "Couldn't prepare the services.");
+      }
+      await this.patchLocation(location, "serviceItems", { serviceItems }, token);
+    } catch (e) {
+      throw toGbpError(e);
+    }
+  }
+
+  async updateAttributes(
+    creds: GbpCredentials,
+    locationName: string,
+    change: { on: string[]; off: string[] },
+  ): Promise<{ applied: string[]; unsupported: string[] }> {
+    try {
+      const location = assertLocationName(locationName);
+      const token = await this.accessToken(creds);
+      // Which attributes Google offers this profile (depends on its category and country).
+      const metadata: RawAttributeMetadata[] = [];
+      let pageToken = "";
+      for (let page = 0; page < 5; page++) {
+        const r = (await this.get(
+          `${INFO}/attributes?parent=${location}&languageCode=en&pageSize=200${
+            pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""
+          }`,
+          token,
+        )) as { attributeMetadata?: RawAttributeMetadata[]; nextPageToken?: string };
+        metadata.push(...(r.attributeMetadata ?? []));
+        if (!r.nextPageToken) break;
+        pageToken = r.nextPageToken;
+      }
+      const write = toAttributeWrite(change, metadata);
+      if (write.mask.length) {
+        const res = await this.fetchImpl(
+          `${INFO}/${location}/attributes?attributeMask=${encodeURIComponent(write.mask.join(","))}`,
+          {
+            method: "PATCH",
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ name: `${location}/attributes`, attributes: write.attributes }),
+            cache: "no-store",
+            signal: AbortSignal.timeout(20_000),
+          },
+        );
+        const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+        if (res.status === 400) {
+          throw new GbpError(
+            `Google refused the change: ${data.error?.message ?? "invalid value"}`,
+          );
+        }
+        if (res.status === 404) {
+          throw new GbpError("Google couldn't find this profile.", "not_found");
+        }
+        if (!res.ok) throw classifyGoogleError(res.status, data);
+      }
+      return { applied: write.applied, unsupported: write.unsupported };
+    } catch (e) {
+      throw toGbpError(e);
+    }
+  }
+
+  private async patchLocation(
+    location: string,
+    updateMask: string,
+    body: unknown,
+    token: string,
+  ): Promise<void> {
+    const res = await this.fetchImpl(
+      `${INFO}/${location}?updateMask=${encodeURIComponent(updateMask)}`,
+      {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        cache: "no-store",
+        signal: AbortSignal.timeout(20_000),
+      },
+    );
+    const data = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+    if (res.status === 400) {
+      throw new GbpError(`Google refused the change: ${data.error?.message ?? "invalid value"}`);
+    }
+    if (res.status === 404) throw new GbpError("Google couldn't find this profile.", "not_found");
+    if (!res.ok) throw classifyGoogleError(res.status, data);
   }
 
   async addPhoto(

@@ -114,6 +114,17 @@ export interface GbpProvider {
   ): Promise<DailyMetrics[]>;
   /** Change phone, website, description and/or opening hours on the live profile. */
   updateLocation(creds: GbpCredentials, locationName: string, edit: ListingEdit): Promise<void>;
+  /** Replace the services listed on the live profile with these names (kept in order). */
+  updateServices(creds: GbpCredentials, locationName: string, services: string[]): Promise<void>;
+  /**
+   * Switch attributes (our keys, src/config/attributes.ts) on or off on the live profile.
+   * Returns the keys written and the ones Google doesn't offer this profile.
+   */
+  updateAttributes(
+    creds: GbpCredentials,
+    locationName: string,
+    change: { on: string[]; off: string[] },
+  ): Promise<{ applied: string[]; unsupported: string[] }>;
   /** Add a photo to the profile from a public link Google can fetch. */
   addPhoto(
     creds: GbpCredentials,

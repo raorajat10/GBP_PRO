@@ -107,7 +107,7 @@ test("admin connects the team Google account (sample) in Settings", async ({ pag
 test("admin links a team-account profile to a client and sees its numbers", async ({ page }) => {
   await signInAs(page, adminEmail);
   await page.goto(`/clients/${assignedClient}`);
-  const select = page.getByLabel("Google profile");
+  const select = page.getByRole("combobox", { name: /^Google profile/ });
   await expect(select).toBeVisible();
   const firstValue = await select.locator("option:not([disabled])").first().getAttribute("value");
   await select.selectOption(firstValue!);

@@ -5,7 +5,8 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth/dal";
 import type { ListingEditState } from "@/components/listing-edit-form";
 import { parseListingForm, photoCategorySchema } from "@/lib/gbp/listing-edit";
-import { addPostBankPhotoToGoogle, editListing } from "@/lib/gbp/listing-service";
+import { addPostBankPhotoToGoogle, editListing, editServices } from "@/lib/gbp/listing-service";
+import { checkServices } from "@/lib/gbp/services-edit";
 import { canManageClient } from "@/lib/gbp/service";
 import { GbpError, type MediaCategory } from "@/lib/gbp/types";
 
@@ -30,6 +31,34 @@ export async function editClientListingAction(
     const { changed } = await editListing({
       clientId: ok.clientId,
       edit: parsed.edit,
+      userId: ok.user.id,
+      by: "team",
+    });
+    refresh();
+    return changed
+      ? { ok: true, message: `Saved to Google: ${changed}. The owner has been told.` }
+      : { ok: true, message: "Nothing changed." };
+  } catch (e) {
+    if (e instanceof GbpError) return { message: e.message };
+    console.error(e);
+    return { message: "Couldn't reach Google. Try again." };
+  }
+}
+
+/** Team changes the services on a client's live Google profile. */
+export async function editClientServicesAction(
+  clientId: string,
+  _prev: ListingEditState,
+  fd: FormData,
+): Promise<ListingEditState> {
+  const ok = await allowed(clientId);
+  if (!ok) return { message: "You can't change this client." };
+  const checked = checkServices(String(fd.get("services") ?? ""));
+  if (!checked.ok) return { message: checked.error };
+  try {
+    const { changed } = await editServices({
+      clientId: ok.clientId,
+      services: checked.services,
       userId: ok.user.id,
       by: "team",
     });

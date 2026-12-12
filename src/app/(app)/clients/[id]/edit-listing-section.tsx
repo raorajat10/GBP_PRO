@@ -1,7 +1,8 @@
 import type { LocationSnapshot } from "@/lib/gbp/snapshot";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ListingEditForm } from "@/components/listing-edit-form";
-import { editClientListingAction } from "../listing-actions";
+import { ServicesEditForm } from "@/components/services-edit-form";
+import { editClientListingAction, editClientServicesAction } from "../listing-actions";
 
 /** Team: edit the client's live Google profile. Caller has checked access to the client. */
 export async function EditListingSection({ clientId }: { clientId: string }) {
@@ -28,7 +29,7 @@ export async function EditListingSection({ clientId }: { clientId: string }) {
             Edit Google profile
           </h2>
           <span className="text-ink-muted ml-2 text-sm">
-            Phone, website, description and opening hours, saved straight to Google
+            Phone, website, description, opening hours and services, saved straight to Google
           </span>
         </summary>
         <div className="mt-4">
@@ -40,6 +41,13 @@ export async function EditListingSection({ clientId }: { clientId: string }) {
               description: p.description,
               hours: p.regularHours,
             }}
+          />
+        </div>
+        <div className="border-line mt-6 border-t pt-4">
+          <h3 className="mb-2 font-semibold">Services</h3>
+          <ServicesEditForm
+            action={editClientServicesAction.bind(null, clientId)}
+            services={p.services ?? []}
           />
         </div>
       </details>

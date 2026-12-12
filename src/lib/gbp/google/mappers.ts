@@ -43,14 +43,19 @@ export interface RawLocation {
     periods?: { openDay?: DayOfWeek; openTime?: GTime; closeDay?: DayOfWeek; closeTime?: GTime }[];
   };
   specialHours?: { specialHourPeriods?: { startDate?: GDate; closed?: boolean }[] };
-  serviceItems?: {
-    structuredServiceItem?: { serviceTypeId?: string; description?: string };
-    freeFormServiceItem?: { label?: { displayName?: string } };
-  }[];
+  serviceItems?: RawServiceItem[];
   profile?: { description?: string };
   openInfo?: { openingDate?: GDate };
   metadata?: { placeId?: string; hasVoiceOfMerchant?: boolean };
   latlng?: { latitude?: number; longitude?: number };
+}
+export interface RawServiceItem {
+  structuredServiceItem?: { serviceTypeId?: string; description?: string };
+  freeFormServiceItem?: {
+    category?: string;
+    label?: { displayName?: string; description?: string; languageCode?: string };
+  };
+  price?: unknown;
 }
 export interface RawAttribute {
   name: string; // "attributes/has_wheelchair_accessible_entrance" or "locations/1/attributes/…"
@@ -163,6 +168,130 @@ export function activeAttributes(raw: RawAttribute[]): string[] {
   return [...out];
 }
 
+/** The name a service item shows on Google. */
+function serviceItemLabel(s: RawServiceItem): string | null {
+  return (
+    s.freeFormServiceItem?.label?.displayName ??
+    (s.structuredServiceItem?.serviceTypeId
+      ? serviceTypeLabel(s.structuredServiceItem.serviceTypeId)
+      : null)
+  );
+}
+
+/**
+ * The serviceItems to send Google for the wanted list of names. Items Google already has
+ * under the same name are kept as they are (with their price, description and category);
+ * new names become free-form services under the primary category.
+ */
+export function toServiceItems(
+  wanted: string[],
+  existing: RawServiceItem[],
+  primaryCategory: string | null,
+): RawServiceItem[] {
+  const byName = new Map<string, RawServiceItem>();
+  for (const item of existing) {
+    const label = serviceItemLabel(item)?.trim().toLowerCase();
+    if (label && !byName.has(label)) byName.set(label, item);
+  }
+  return wanted.map((name) => {
+    const kept = byName.get(name.trim().toLowerCase());
+    if (kept) return kept;
+    if (!primaryCategory) {
+      throw new Error("The profile has no main category, so Google can't take new services.");
+    }
+    return {
+      freeFormServiceItem: {
+        category: primaryCategory,
+        label: { displayName: name.trim(), languageCode: "en" },
+      },
+    };
+  });
+}
+
+/** What Google says a location may set (attributes.list). */
+export interface RawAttributeMetadata {
+  parent: string; // "attributes/has_delivery"
+  valueType?: "BOOL" | "ENUM" | "URL" | "REPEATED_ENUM" | string;
+  displayName?: string;
+  deprecated?: boolean;
+  valueMetadata?: { value?: unknown; displayName?: string }[];
+}
+
+/** Our attribute keys → the Google attribute ids that express them when switched on. */
+const WRITE_IDS: Record<string, string[]> = {
+  accepts_nfc: ["pay_mobile_nfc"],
+  accepts_cards: ["pay_credit_card", "pay_debit_card"],
+  wheelchair_accessible: ["has_wheelchair_accessible_entrance"],
+  wheelchair_parking: ["has_wheelchair_accessible_parking"],
+  wheelchair_restroom: ["has_wheelchair_accessible_restroom"],
+  wheelchair_seating: ["has_wheelchair_accessible_seating"],
+  restroom: ["has_restroom"],
+  onsite_services: ["has_onsite_services"],
+  online_appointments: ["has_online_appointments"],
+  online_estimates: ["offers_online_estimates"],
+  home_delivery: ["has_delivery"],
+  women_owned: ["is_owned_by_women"],
+  free_parking: ["has_parking_free"],
+  free_wifi: ["wi_fi"],
+  // "pay_cash_only" means cash ONLY, so plain "accepts cash" is never written to it.
+  accepts_cash: [],
+};
+
+export interface AttributeWrite {
+  /** attributeMask entries, e.g. "attributes/has_delivery". */
+  mask: string[];
+  /** Attributes to set; ids in the mask but not here are cleared. */
+  attributes: { name: string; valueType: string; values: unknown[] }[];
+  /** Our keys that were written. */
+  applied: string[];
+  /** Our keys Google doesn't offer this profile (or we can't express); left for the team. */
+  unsupported: string[];
+}
+
+/** Turn switch changes (our keys) into one Google attributes update, using what Google offers. */
+export function toAttributeWrite(
+  change: { on: string[]; off: string[] },
+  metadata: RawAttributeMetadata[],
+): AttributeWrite {
+  const offered = new Map(
+    metadata
+      .filter((m) => !m.deprecated && (m.valueType === "BOOL" || m.valueType === "ENUM"))
+      .map((m) => [m.parent.slice(m.parent.lastIndexOf("/") + 1), m]),
+  );
+  const idsFor = (key: string): string[] => {
+    if (key === "accepts_upi") {
+      return [...offered.entries()]
+        .filter(([id, m]) => m.valueType === "BOOL" && /upi/i.test(`${id} ${m.displayName ?? ""}`))
+        .map(([id]) => id);
+    }
+    return (WRITE_IDS[key] ?? [key]).filter((id) => offered.has(id));
+  };
+  const out: AttributeWrite = { mask: [], attributes: [], applied: [], unsupported: [] };
+  const add = (key: string, on: boolean) => {
+    const ids = idsFor(key);
+    if (!ids.length) return out.unsupported.push(key);
+    for (const id of ids) {
+      const meta = offered.get(id)!;
+      let values: unknown[] = [true];
+      if (meta.valueType === "ENUM") {
+        const v = id === "wi_fi" ? "free_wi_fi" : null;
+        if (!v || !(meta.valueMetadata ?? []).some((x) => x.value === v)) {
+          return out.unsupported.push(key);
+        }
+        values = [v];
+      }
+      const name = `attributes/${id}`;
+      if (!out.mask.includes(name)) out.mask.push(name);
+      // Switching off clears the attribute rather than saying "No" on the profile.
+      if (on) out.attributes.push({ name, valueType: meta.valueType!, values });
+    }
+    out.applied.push(key);
+  };
+  for (const k of change.on) add(k, true);
+  for (const k of change.off) add(k, false);
+  return out;
+}
+
 // ───────────── Mappers ─────────────
 
 /** "locations/123" only — anything else is refused before it reaches a URL. */
@@ -187,13 +316,7 @@ export function toGbpLocation(
   const cats = raw.categories;
   const a = raw.storefrontAddress;
   const services = (raw.serviceItems ?? [])
-    .map(
-      (s) =>
-        s.freeFormServiceItem?.label?.displayName ??
-        (s.structuredServiceItem?.serviceTypeId
-          ? serviceTypeLabel(s.structuredServiceItem.serviceTypeId)
-          : null),
-    )
+    .map(serviceItemLabel)
     .filter((x): x is string => Boolean(x?.trim()));
   return {
     name: raw.name,

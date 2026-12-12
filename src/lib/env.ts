@@ -69,6 +69,8 @@ export function parseServerEnv(source: Record<string, string | undefined>): Serv
   const cleaned = Object.fromEntries(
     Object.entries(source).filter(([, v]) => v !== undefined && v.trim() !== ""),
   );
+  const appUrl = vercelAppUrl(cleaned);
+  if (appUrl) cleaned.APP_URL = appUrl;
   const result = serverEnvSchema.safeParse(cleaned);
   if (!result.success) {
     const issues = result.error.issues
@@ -77,6 +79,22 @@ export function parseServerEnv(source: Record<string, string | undefined>): Serv
     throw new Error(`Invalid environment variables:\n${issues}`);
   }
   return result.data;
+}
+
+/**
+ * On Vercel, public links (review page, QR code, card, approvals) must never point at
+ * localhost: when APP_URL is missing or still the local default, use the project's
+ * production domain (or, on a preview, that deployment's own address).
+ */
+function vercelAppUrl(env: Record<string, string | undefined>): string | null {
+  if (!env.VERCEL) return null;
+  const set = env.APP_URL;
+  if (set && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(set)) return null;
+  const host =
+    env.VERCEL_ENV === "production"
+      ? (env.VERCEL_PROJECT_PRODUCTION_URL ?? env.VERCEL_URL)
+      : env.VERCEL_URL;
+  return host ? `https://${host.replace(/^https?:\/\//, "").replace(/\/$/, "")}` : null;
 }
 
 let cached: ServerEnv | undefined;

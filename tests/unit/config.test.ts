@@ -51,4 +51,30 @@ describe("server env", () => {
   it("rejects an invalid provider value", () => {
     expect(() => parseServerEnv({ GBP_PROVIDER: "scraper" })).toThrow(/GBP_PROVIDER/);
   });
+
+  it("never builds public links on localhost when running on Vercel", () => {
+    const prod = { VERCEL: "1", VERCEL_ENV: "production", VERCEL_URL: "gbppro-abc123.vercel.app" };
+    // Missing APP_URL: the project's production domain, not the one-off deployment.
+    expect(
+      parseServerEnv({ ...prod, VERCEL_PROJECT_PRODUCTION_URL: "gbppro-pi.vercel.app" }).APP_URL,
+    ).toBe("https://gbppro-pi.vercel.app");
+    // Left at the local default by mistake: same.
+    expect(
+      parseServerEnv({
+        ...prod,
+        VERCEL_PROJECT_PRODUCTION_URL: "gbppro-pi.vercel.app",
+        APP_URL: "http://localhost:3000",
+      }).APP_URL,
+    ).toBe("https://gbppro-pi.vercel.app");
+    // A real APP_URL always wins.
+    expect(parseServerEnv({ ...prod, APP_URL: "https://reviews.example.in" }).APP_URL).toBe(
+      "https://reviews.example.in",
+    );
+    // A preview links to itself.
+    expect(parseServerEnv({ ...prod, VERCEL_ENV: "preview" }).APP_URL).toBe(
+      "https://gbppro-abc123.vercel.app",
+    );
+    // Off Vercel (this computer) nothing changes.
+    expect(parseServerEnv({}).APP_URL).toBe("http://localhost:3000");
+  });
 });

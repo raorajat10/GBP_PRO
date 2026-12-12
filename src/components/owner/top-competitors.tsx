@@ -2,7 +2,7 @@ import Link from "next/link";
 import { competitorsFrom, type PlaceResult } from "@/lib/rank/grid";
 import { selfPlaceId } from "@/lib/rank/service";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { Empty, Panel } from "./ui";
+import { Empty, Panel, Pill } from "./ui";
 
 /** Home-page summary: you and the three most visible competitors from the latest scans. */
 export async function TopCompetitors({
@@ -17,7 +17,7 @@ export async function TopCompetitors({
     supabase.from("locations").select("id, place_id").eq("id", locationId).single(),
     supabase
       .from("rank_scans")
-      .select("id, keyword, keyword_id, created_at")
+      .select("id, keyword, keyword_id, created_at, provider")
       .eq("location_id", locationId)
       .eq("status", "done")
       .order("created_at", { ascending: false })
@@ -79,7 +79,16 @@ export async function TopCompetitors({
     <Panel
       title="Top competitors"
       description={`From ${perKeyword.length === 1 ? "1 keyword" : `${perKeyword.length} keywords`} you track`}
-      actions={link}
+      actions={
+        perKeyword.some((s) => s.provider === "mock") ? (
+          <span className="flex items-center gap-2">
+            <Pill tone="accent">Sample data</Pill>
+            {link}
+          </span>
+        ) : (
+          link
+        )
+      }
     >
       <ol className="flex flex-col gap-2">
         <li className="border-primary bg-primary-soft/60 flex items-center justify-between gap-3 rounded-xl border px-3 py-2">

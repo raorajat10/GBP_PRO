@@ -11,8 +11,25 @@ import {
   scoreChange,
   teamWorkItems,
   type OwnerAuditItem,
+  type OwnerTask,
 } from "@/lib/owner/dashboard";
-import { doneThisMonth, managedBy, photosThisMonth } from "@/lib/owner/tasks";
+import {
+  dailyTasks,
+  fullDays,
+  istDate,
+  topFix,
+  weekdayOf,
+  WEEKDAY_NAMES,
+  weekProgress,
+} from "@/lib/owner/daily";
+import {
+  dailyRowsThisWeek,
+  doneThisMonth,
+  doneToday,
+  managedBy,
+  photosThisMonth,
+  unansweredReviews,
+} from "@/lib/owner/tasks";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { ListSkeleton } from "@/components/skeleton";
 import { scoreBand } from "@/components/score-badge";
@@ -22,7 +39,7 @@ import { PostStatusChip } from "@/components/post-status-chip";
 import { Empty, fmtDate, NoBusiness, nf, Panel, Pill, Stars } from "@/components/owner/ui";
 import { TopCompetitors } from "@/components/owner/top-competitors";
 import { ShareReviewLink } from "./share-review-link";
-import { markTaskDoneAction } from "./task-actions";
+import { markDailyDoneAction, markTaskDoneAction } from "./task-actions";
 import { TaskDoneButton } from "./task-done-button";
 
 export const metadata: Metadata = { title: "Home" };
@@ -99,6 +116,15 @@ async function ClientHome() {
           {snapshot?.syncedAt && <>, Google data from {fmtDate(snapshot.syncedAt)}</>}
         </p>
       </div>
+
+      {mode === "owner" && (
+        <DailyPanel
+          businessId={business.id}
+          businessName={business.name}
+          reviewSlug={reviewSlug}
+          items={items}
+        />
+      )}
 
       <section aria-label="Overview" className="grid gap-4 md:grid-cols-3">
         <Panel
@@ -198,7 +224,7 @@ async function ClientHome() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Panel
           id="focus"
-          title="Your tasks"
+          title={mode === "owner" ? "Profile fixes this month" : "Your tasks"}
           description={
             mode === "owner"
               ? "What your profile needs this month, biggest win first"
@@ -208,57 +234,17 @@ async function ClientHome() {
           {tasks.open.length ? (
             <ul className="flex flex-col gap-3">
               {tasks.open.map((t) => (
-                <li key={t.id} className="border-line rounded-xl border p-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-semibold">{t.title}</p>
-                    <Pill tone="primary">{t.tag}</Pill>
-                  </div>
-                  <p className="text-ink-muted mt-1 text-sm">{t.why}</p>
-                  {t.progress && (
-                    <div className="mt-3 flex items-center gap-3">
-                      <div
-                        className="bg-paper h-2 flex-1 overflow-hidden rounded-full"
-                        role="progressbar"
-                        aria-label={`${t.progress.done} of ${t.progress.target} done this month`}
-                        aria-valuemin={0}
-                        aria-valuemax={t.progress.target}
-                        aria-valuenow={t.progress.done}
-                      >
-                        <div
-                          className="bg-primary h-full rounded-full"
-                          style={{ width: `${(t.progress.done / t.progress.target) * 100}%` }}
-                        />
-                      </div>
-                      <span className="text-ink-muted text-xs tabular-nums">
-                        {t.progress.done} of {t.progress.target} this month
-                      </span>
-                    </div>
-                  )}
-                  {t.action?.kind === "share-review-page" && (
-                    <div className="mt-3">
-                      <ShareReviewLink
-                        slug={t.action.slug}
-                        businessName={business.name}
-                        appUrl={serverEnv().APP_URL}
-                      />
-                    </div>
-                  )}
-                  {(t.action?.kind === "link" || t.canMarkDone) && (
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      {t.action?.kind === "link" && (
-                        <Link
-                          href={t.action.href}
-                          className="bg-primary text-primary-ink rounded-lg px-3 py-1.5 text-sm font-semibold"
-                        >
-                          {t.action.label}
-                        </Link>
-                      )}
-                      {t.canMarkDone && (
-                        <TaskDoneButton action={markTaskDoneAction.bind(null, t.id)} />
-                      )}
-                    </div>
-                  )}
-                </li>
+                <TaskCard
+                  key={t.id}
+                  task={t}
+                  businessName={business.name}
+                  progressNote="this month"
+                  done={
+                    t.canMarkDone ? (
+                      <TaskDoneButton action={markTaskDoneAction.bind(null, t.id)} />
+                    ) : null
+                  }
+                />
               ))}
             </ul>
           ) : (
@@ -427,5 +413,191 @@ function RecentReviews({ snapshot }: { snapshot: LocationSnapshot | null }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+function TaskCard({
+  task: t,
+  businessName,
+  progressNote,
+  done,
+}: {
+  task: OwnerTask;
+  businessName: string;
+  progressNote: string;
+  done: React.ReactNode;
+}) {
+  return (
+    <li className="border-line rounded-xl border p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-semibold">{t.title}</p>
+        <Pill tone="primary">{t.tag}</Pill>
+      </div>
+      <p className="text-ink-muted mt-1 text-sm">{t.why}</p>
+      {t.progress && (
+        <div className="mt-3 flex items-center gap-3">
+          <div
+            className="bg-paper h-2 flex-1 overflow-hidden rounded-full"
+            role="progressbar"
+            aria-label={`${t.progress.done} of ${t.progress.target} done ${progressNote}`}
+            aria-valuemin={0}
+            aria-valuemax={t.progress.target}
+            aria-valuenow={t.progress.done}
+          >
+            <div
+              className="bg-primary h-full rounded-full"
+              style={{ width: `${(t.progress.done / t.progress.target) * 100}%` }}
+            />
+          </div>
+          <span className="text-ink-muted text-xs tabular-nums">
+            {t.progress.done} of {t.progress.target} {progressNote}
+          </span>
+        </div>
+      )}
+      {t.action?.kind === "share-review-page" && (
+        <div className="mt-3">
+          <ShareReviewLink
+            slug={t.action.slug}
+            businessName={businessName}
+            appUrl={serverEnv().APP_URL}
+          />
+        </div>
+      )}
+      {(t.action?.kind === "link" || done) && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {t.action?.kind === "link" && (
+            <Link
+              href={t.action.href}
+              className="bg-primary text-primary-ink rounded-lg px-3 py-1.5 text-sm font-semibold"
+            >
+              {t.action.label}
+            </Link>
+          )}
+          {done}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function DoneTick() {
+  return (
+    <span
+      className="bg-success/10 text-success inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+      aria-hidden="true"
+    >
+      ✓
+    </span>
+  );
+}
+
+const timeFmt = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+/** Today's tasks for a business that runs its own profile, with how the week is going. */
+async function DailyPanel({
+  businessId,
+  businessName,
+  reviewSlug,
+  items,
+}: {
+  businessId: string;
+  businessName: string;
+  reviewSlug: string | null;
+  items: OwnerAuditItem[];
+}) {
+  const today = istDate();
+  const [done, unanswered, rows] = await Promise.all([
+    doneToday(businessId),
+    unansweredReviews(businessId),
+    dailyRowsThisWeek(businessId),
+  ]);
+  const daily = dailyTasks({ date: today, done, unanswered, reviewPageSlug: reviewSlug, items });
+  const week = weekProgress({
+    date: today,
+    rows,
+    hasFix: topFix(items) != null,
+    reviewPage: reviewSlug != null,
+  });
+  const { full, sofar } = fullDays(week, today);
+  const dayName = WEEKDAY_NAMES[weekdayOf(today) - 1];
+
+  return (
+    <Panel
+      id="today"
+      title={`Today's tasks · ${dayName}`}
+      description="About 10 minutes a day keeps your Google profile active"
+      actions={
+        <Pill tone={full === sofar ? "success" : "muted"}>
+          This week: {full} of {sofar} {sofar === 1 ? "day" : "days"} done
+        </Pill>
+      }
+    >
+      <ol className="flex gap-1.5" aria-label="This week, Monday to Sunday">
+        {week.map((d) => {
+          const complete = d.planned > 0 && d.done >= d.planned;
+          const future = d.date > today;
+          const style = complete
+            ? "bg-success text-white"
+            : future
+              ? "bg-paper text-ink-muted"
+              : d.done > 0
+                ? "bg-accent/15 text-ink"
+                : "bg-paper text-ink";
+          return (
+            <li
+              key={d.date}
+              className={`flex flex-1 flex-col items-center rounded-lg px-1 py-1.5 text-xs ${style} ${d.date === today ? "ring-primary ring-2" : ""}`}
+            >
+              <span className="font-semibold">{WEEKDAY_NAMES[d.weekday - 1].slice(0, 3)}</span>
+              <span className="tabular-nums">
+                {future ? "–" : `${d.done}/${d.planned}`}
+                <span className="sr-only">
+                  {future ? " not yet" : ` tasks done${complete ? ", complete" : ""}`}
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+
+      {daily.open.length ? (
+        <ul className="flex flex-col gap-3">
+          {daily.open.map((t) => (
+            <TaskCard
+              key={t.id}
+              task={t}
+              businessName={businessName}
+              progressNote="today"
+              done={
+                t.canMarkDone ? (
+                  <TaskDoneButton action={markDailyDoneAction.bind(null, t.id)} />
+                ) : null
+              }
+            />
+          ))}
+        </ul>
+      ) : (
+        <Empty>All of today&apos;s tasks are done. See you tomorrow!</Empty>
+      )}
+
+      {daily.completed.length > 0 && (
+        <div className="border-line border-t pt-4">
+          <p className="text-ink-muted text-sm font-medium">Done today:</p>
+          <ul className="mt-2 flex flex-col gap-2 text-sm">
+            {daily.completed.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center gap-2">
+                <DoneTick />
+                <span className="text-ink-muted line-through">{c.title}</span>
+                {c.doneAt && <Pill tone="success">{timeFmt.format(new Date(c.doneAt))}</Pill>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Panel>
   );
 }

@@ -6,7 +6,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { LANGUAGES } from "@/lib/clients/schema";
 import { requireOwnerBusiness } from "@/lib/owner/context";
-import { markTaskDone } from "@/lib/owner/tasks";
+import { markDailyDone, markTaskDone } from "@/lib/owner/tasks";
 import type { OwnerFormState } from "@/lib/owner/forms";
 import { PhotoError, PHOTO_RULES } from "@/lib/posts/photo";
 import { publishDuePosts, publishNow } from "@/lib/posts/publish";
@@ -130,6 +130,7 @@ export async function createOwnPostAction(
     });
     if (dueNow) publishSoon();
     await markTaskDone({ clientId: business.id, key: "posts", userId: user.id, how: "auto" });
+    await markDailyDone(business.id, ["day:post"], user.id);
   } catch (e) {
     if (e instanceof PhotoError) return { errors: { photo: [e.message] } };
     if (e instanceof PostError) return { message: e.message };

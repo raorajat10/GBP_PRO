@@ -230,4 +230,25 @@ describe.skipIf(!configured)("owner portal tables: row-level security", () => {
     const { data } = await service.from("clients").select("managed_by").eq("id", clientB).single();
     expect(data?.managed_by).toBe("team");
   });
+
+  it("daily tasks are stored per India day, monthly tasks per month", async () => {
+    const ok = await service
+      .from("owner_task_done")
+      .insert({ client_id: clientA, task_key: "day:photo", period: "2026-12-12", how: "auto" });
+    expect(ok.error).toBeNull();
+    const dailyAsMonth = await service
+      .from("owner_task_done")
+      .insert({ client_id: clientA, task_key: "day:post", period: "2026-12", how: "auto" });
+    expect(dailyAsMonth.error?.code).toBe("23514");
+    const monthlyAsDay = await service
+      .from("owner_task_done")
+      .insert({ client_id: clientA, task_key: "posts", period: "2026-12-12", how: "auto" });
+    expect(monthlyAsDay.error?.code).toBe("23514");
+    const { data } = await users.ownerA.client
+      .from("owner_task_done")
+      .select("task_key")
+      .eq("client_id", clientA)
+      .eq("period", "2026-12-12");
+    expect(data).toEqual([{ task_key: "day:photo" }]);
+  });
 });

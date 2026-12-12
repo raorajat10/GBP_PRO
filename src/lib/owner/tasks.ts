@@ -9,6 +9,7 @@ import {
   type ManagedBy,
   type TaskKey,
 } from "./dashboard";
+import { addDays, istDate, weekOf, type DailyKey } from "./daily";
 
 /**
  * Record that the owner finished a dashboard task this month. Server code only, after it
@@ -52,8 +53,81 @@ export async function photosThisMonth(clientId: string): Promise<number> {
   return count ?? 0;
 }
 
-/** After the owner adds a photo: tick the photos task once the month's target is reached. */
+/**
+ * Record today's daily tasks (India date) as done. Server code only, after it has checked
+ * the login belongs to this business. Never throws.
+ */
+export async function markDailyDone(
+  clientId: string,
+  keys: DailyKey[],
+  userId: string,
+  how: "auto" | "manual" = "auto",
+): Promise<void> {
+  if (!keys.length) return;
+  const period = istDate();
+  const { error } = await createSupabaseAdminClient()
+    .from("owner_task_done")
+    .upsert(
+      keys.map((key) => ({ client_id: clientId, task_key: key, period, how, done_by: userId })),
+      { onConflict: "client_id,task_key,period", ignoreDuplicates: true },
+    );
+  if (error) console.error("Recording a finished daily task failed", error);
+}
+
+/** Daily tasks ticked today: key → when. Read as the signed-in user. */
+export async function doneToday(clientId: string): Promise<Map<string, string>> {
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase
+    .from("owner_task_done")
+    .select("task_key, done_at")
+    .eq("client_id", clientId)
+    .eq("period", istDate());
+  return new Map((data ?? []).map((d) => [d.task_key, d.done_at]));
+}
+
+/** Daily rows from `from` to `to` (India dates, inclusive). Read as the signed-in user. */
+export async function dailyRows(
+  clientId: string,
+  from: string,
+  to: string,
+): Promise<{ period: string; key: string }[]> {
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase
+    .from("owner_task_done")
+    .select("task_key, period")
+    .eq("client_id", clientId)
+    .like("task_key", "day:%")
+    .gte("period", from)
+    .lte("period", to);
+  return (data ?? []).map((d) => ({ period: d.period, key: d.task_key }));
+}
+
+/** This week's daily rows (Monday to Sunday, India time). */
+export async function dailyRowsThisWeek(clientId: string) {
+  const week = weekOf(istDate());
+  return dailyRows(clientId, week[0]!, week[6]!);
+}
+
+/** The last `days` India dates, oldest first, ending today. */
+export function lastDays(days: number): string[] {
+  const today = istDate();
+  return Array.from({ length: days }, (_, i) => addDays(today, i - days + 1));
+}
+
+/** Reviews on the profile still without a reply. Read as the signed-in user. */
+export async function unansweredReviews(clientId: string): Promise<number> {
+  const supabase = await createSupabaseServerClient();
+  const { count } = await supabase
+    .from("reviews")
+    .select("id", { count: "exact", head: true })
+    .eq("client_id", clientId)
+    .is("reply_comment", null);
+  return count ?? 0;
+}
+
+/** After the owner adds a photo: tick today's photo, and the month's once its target is reached. */
 export async function notePhotoAdded(clientId: string, userId: string): Promise<void> {
+  await markDailyDone(clientId, ["day:photo"], userId);
   if ((await photosThisMonth(clientId)) >= PHOTOS_PER_MONTH) {
     await markTaskDone({ clientId, key: "photos", userId, how: "auto" });
   }
@@ -66,7 +140,10 @@ export async function noteReviewReplied(clientId: string, userId: string): Promi
     .select("id", { count: "exact", head: true })
     .eq("client_id", clientId)
     .is("reply_comment", null);
-  if ((count ?? 0) === 0) await markTaskDone({ clientId, key: "replies", userId, how: "auto" });
+  if ((count ?? 0) === 0) {
+    await markTaskDone({ clientId, key: "replies", userId, how: "auto" });
+    await markDailyDone(clientId, ["day:replies"], userId);
+  }
 }
 
 /** This month's finished tasks, read as the signed-in user (row-level security applies). */

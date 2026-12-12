@@ -644,7 +644,10 @@ test("business runs its own profile: tasks from the audit, photos to Google, don
   await expect(section.getByText(/^Saved\. The owner's dashboard now lists/)).toBeVisible();
 
   await signInAsOwner(page);
-  const tasks = page.getByRole("region", { name: "Your tasks" });
+  const tasks = page.getByRole("region", { name: "Profile fixes this month" });
+  const today = page.getByRole("region", { name: /^Today's tasks · / });
+  await expect(today.getByText("Add one new photo to Google")).toBeVisible();
+  await expect(today.getByText(/^This week: 0 of \d days? done$/)).toBeVisible();
   await expect(tasks.getByText("Ask one happy customer for a Google review")).toBeVisible();
   await expect(tasks.getByText("Write a fuller business description")).toBeVisible();
   await expect(tasks.getByText("Add 3–5 new photos to Google")).toBeVisible();
@@ -688,6 +691,15 @@ test("business runs its own profile: tasks from the audit, photos to Google, don
 
   await page.goto("/home");
   await expect(tasks.getByText("1 of 3 this month")).toBeVisible();
+  // The photo also finishes today's photo task.
+  await expect(today.getByRole("link", { name: "Add a photo" })).toHaveCount(0);
+  await expect(today.getByText("Done today:")).toBeVisible();
+  await today
+    .getByRole("listitem")
+    .filter({ hasText: "Ask one happy customer for a Google review" })
+    .getByRole("button", { name: "Mark as done" })
+    .click();
+  await expect(today.getByText("Done today:")).toBeVisible();
   const reviewTask = tasks
     .getByRole("listitem")
     .filter({ hasText: "Ask one happy customer for a Google review" });
@@ -695,6 +707,13 @@ test("business runs its own profile: tasks from the audit, photos to Google, don
   const done = tasks.getByRole("listitem").filter({ hasText: "Completed" });
   await expect(done.getByText("Ask one happy customer for a Google review")).toBeVisible();
   await expect(tasks.getByRole("button", { name: "Mark as done" })).not.toHaveCount(0);
+
+  // The team sees the owner's last 7 days on the client page.
+  await signInAsAdmin(page);
+  await page.goto(`/clients/${alphaId}`);
+  const grid = page.getByRole("region", { name: "Daily tasks, last 7 days" });
+  await expect(grid.getByRole("row", { name: /Added a photo/ }).getByText("✓")).toBeVisible();
+  await expect(grid.getByRole("row", { name: /Asked for a review/ }).getByText("✓")).toBeVisible();
 
   await service.from("clients").update({ managed_by: "team" }).eq("id", alphaId);
 });

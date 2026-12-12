@@ -150,6 +150,8 @@ export class GbpError extends Error {
   constructor(
     message: string,
     readonly kind: "not_found" | "auth" | "not_enabled" | "unknown" = "unknown",
+    /** Google says the saved access itself is gone (revoked/expired): only this needs a reconnect. */
+    readonly revoked = false,
   ) {
     super(message);
     this.name = "GbpError";

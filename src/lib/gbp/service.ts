@@ -39,9 +39,13 @@ function credsOf(conn: ConnectionRow): GbpCredentials {
   };
 }
 
-/** Google said our access is gone: flag the connection so the team sees "reconnect". */
+/**
+ * Google said our access is gone: flag the connection so the team sees "reconnect".
+ * Only for real revocation — a 403 on one profile or a temporary failure must not take
+ * the whole connection (and every profile on it) offline.
+ */
 async function flagConnection(connectionId: string, e: unknown) {
-  if (!(e instanceof GbpError) || e.kind !== "auth") return;
+  if (!(e instanceof GbpError) || !e.revoked) return;
   await createSupabaseAdminClient()
     .from("gbp_connections")
     .update({ status: "error", last_error: e.message })

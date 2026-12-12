@@ -390,6 +390,7 @@ export class GoogleGbpProvider implements GbpProvider {
       throw new GbpError(
         "This Google connection has no saved access. Connect Google again.",
         "auth",
+        true,
       );
     }
     const cached = accessTokens.get(creds.refreshToken);
@@ -411,13 +412,16 @@ export class GoogleGbpProvider implements GbpProvider {
       error?: string;
     };
     if (!res.ok || !data.access_token) {
-      // invalid_grant: the owner removed our access or changed their password.
-      throw new GbpError(
-        data.error === "invalid_grant"
-          ? "Google access was removed for this account. Connect Google again."
-          : "Couldn't refresh Google access. Try again.",
-        "auth",
-      );
+      // invalid_grant: the owner removed our access or changed their password. Anything
+      // else (network blip, Google 5xx) is temporary and must not force a reconnect.
+      if (data.error === "invalid_grant") {
+        throw new GbpError(
+          "Google access was removed for this account. Connect Google again.",
+          "auth",
+          true,
+        );
+      }
+      throw new GbpError("Couldn't refresh Google access. Try again.", "unknown");
     }
     accessTokens.set(creds.refreshToken, {
       token: data.access_token,
